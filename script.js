@@ -1,40 +1,144 @@
 /**
  * script.js
  * -----------------------------------------------------------------------------
- * Phase 1: Project Setup — Core Engine for Cable-Sheave Calibration Challenge
+ * Cable-Sheave Calibration Challenge — Phase 1 + Phase 2 Core Engine
  *
  * Responsibilities:
  *  1. Responsive HTML5 Canvas setup (fixed 1280 x 720 logical space, HiDPI aware)
- *  2. Initialized game state variables & multi-level progression stubs (Levels 1-5)
- *  3. Keyboard and mouse event listeners with accurate logical coordinate mapping
- *  4. Framerate-independent game loop driven by requestAnimationFrame
- *  5. Layered mountain tramway background, towers, sheaves, cable, and HUD telemetry
+ *  2. JavaScript state-driven screen navigation (Main Menu, Level Selection,
+ *     Instructions, Settings, Gameplay, Pause Menu, Level Complete, Exit)
+ *  3. Sequential level locking & saved progression across 5 mountain sectors
+ *  4. Framerate-independent game loop with live animated tramway scenery
+ *  5. Preserved Phase 1 tower selection, sheave adjustment, telemetry, & controls
  */
 
 (function initializeGame(globalScope) {
   "use strict";
 
   // ---------------------------------------------------------------------------
-  // 1. Engine Configuration & Logical Coordinate System
+  // 1. Engine Configuration, Screen States & Storage Keys
   // ---------------------------------------------------------------------------
   const CONFIG = {
     LOGICAL_WIDTH: 1280,
     LOGICAL_HEIGHT: 720,
     MAX_DELTA_SECONDS: 0.05,
     TOWER_HIT_RADIUS: 44,
-    TOWER_ADJUST_SPEED: 48, // logical px per second when testing keyboard input
-    MIN_LEVEL_ARCHITECTURE: 5
+    TOWER_ADJUST_SPEED: 48, // logical px per second when adjusting saddle
+    MIN_LEVEL_ARCHITECTURE: 5,
+    DISPATCH_SPEED: 0.42, // full-route progress per second during completion run
+    MENU_TRAM_SPEED: 0.055,
+    STORAGE_PROGRESS_KEY: "csc_challenge_progress_v1",
+    STORAGE_SETTINGS_KEY: "csc_challenge_settings_v1"
   };
+
+  const SCREENS = Object.freeze({
+    MAIN_MENU: "MAIN_MENU",
+    LEVEL_SELECT: "LEVEL_SELECT",
+    INSTRUCTIONS: "INSTRUCTIONS",
+    SETTINGS: "SETTINGS",
+    PLAYING: "PLAYING",
+    PAUSED: "PAUSED",
+    LEVEL_COMPLETE: "LEVEL_COMPLETE",
+    EXIT: "EXIT"
+  });
+
+  const DEFAULT_SETTINGS = Object.freeze({
+    sfxEnabled: true,
+    volume: 0.6,
+    showTelemetryDefault: true,
+    showCrosshair: true,
+    reducedMotion: false
+  });
 
   // DOM References
   const gameContainer = document.getElementById("game-container");
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas ? canvas.getContext("2d") : null;
+  const hudOverlay = document.getElementById("hud-overlay");
   const hudLevelCaption = document.getElementById("hud-level-caption");
   const btnPause = document.getElementById("btn-pause");
   const btnReset = document.getElementById("btn-reset");
   const btnHud = document.getElementById("btn-hud");
+  const btnMenu = document.getElementById("btn-menu");
   const levelPills = Array.from(document.querySelectorAll(".level-pill"));
+
+  // Gameplay Calibration Dock DOM
+  const calibrationDock = document.getElementById("calibration-dock");
+  const dockTowerBadge = document.getElementById("dock-tower-badge");
+  const dockTowerOffset = document.getElementById("dock-tower-offset");
+  const dockAlignmentSummary = document.getElementById("dock-alignment-summary");
+  const btnPrevTower = document.getElementById("btn-prev-tower");
+  const btnNextTower = document.getElementById("btn-next-tower");
+  const btnSheaveUp = document.getElementById("btn-sheave-up");
+  const btnSheaveDown = document.getElementById("btn-sheave-down");
+  const btnDispatchTram = document.getElementById("btn-dispatch-tram");
+
+  // Screen Overlay DOM
+  const screenOverlays = {
+    [SCREENS.MAIN_MENU]: document.getElementById("screen-main-menu"),
+    [SCREENS.LEVEL_SELECT]: document.getElementById("screen-level-select"),
+    [SCREENS.INSTRUCTIONS]: document.getElementById("screen-instructions"),
+    [SCREENS.SETTINGS]: document.getElementById("screen-settings"),
+    [SCREENS.PAUSED]: document.getElementById("screen-pause-menu"),
+    [SCREENS.LEVEL_COMPLETE]: document.getElementById("screen-level-complete"),
+    [SCREENS.EXIT]: document.getElementById("screen-exit")
+  };
+
+  // Main Menu & Subscreen Controls
+  const menuProgressPill = document.getElementById("menu-progress-pill");
+  const menuNextSectorPill = document.getElementById("menu-next-sector-pill");
+  const menuPlaySublabel = document.getElementById("menu-play-sublabel");
+  const menuSceneryCaption = document.getElementById("menu-scenery-caption");
+  const menuBtnPlay = document.getElementById("menu-btn-play");
+  const menuBtnLevels = document.getElementById("menu-btn-levels");
+  const menuBtnInstructions = document.getElementById("menu-btn-instructions");
+  const menuBtnSettings = document.getElementById("menu-btn-settings");
+  const menuBtnExit = document.getElementById("menu-btn-exit");
+
+  const levelCardsGrid = document.getElementById("level-cards-grid");
+  const levelsProgressSummary = document.getElementById("levels-progress-summary");
+  const levelsBtnBack = document.getElementById("levels-btn-back");
+
+  const instructionsBtnBack = document.getElementById("instructions-btn-back");
+  const instructionsBtnPlay = document.getElementById("instructions-btn-play");
+
+  const settingsBtnBack = document.getElementById("settings-btn-back");
+  const settingSfx = document.getElementById("setting-sfx");
+  const settingVolume = document.getElementById("setting-volume");
+  const settingVolumeValue = document.getElementById("setting-volume-value");
+  const settingTelemetry = document.getElementById("setting-telemetry");
+  const settingCrosshair = document.getElementById("setting-crosshair");
+  const settingReducedMotion = document.getElementById("setting-reduced-motion");
+  const settingResetProgress = document.getElementById("setting-reset-progress");
+
+  // Pause Menu Controls
+  const pauseLevelSubtitle = document.getElementById("pause-level-subtitle");
+  const pauseCalibrationSummary = document.getElementById("pause-calibration-summary");
+  const pauseBtnResume = document.getElementById("pause-btn-resume");
+  const pauseBtnRestart = document.getElementById("pause-btn-restart");
+  const pauseBtnLevels = document.getElementById("pause-btn-levels");
+  const pauseBtnInstructions = document.getElementById("pause-btn-instructions");
+  const pauseBtnSettings = document.getElementById("pause-btn-settings");
+  const pauseBtnMainMenu = document.getElementById("pause-btn-main-menu");
+
+  // Level Complete Controls
+  const completeLevelBadge = document.getElementById("complete-level-badge");
+  const completeLevelTitle = document.getElementById("complete-level-title");
+  const completeUnlockNotice = document.getElementById("complete-unlock-notice");
+  const completeAccuracy = document.getElementById("complete-accuracy");
+  const completeTime = document.getElementById("complete-time");
+  const completeTowers = document.getElementById("complete-towers");
+  const completeBtnNext = document.getElementById("complete-btn-next");
+  const completeBtnReplay = document.getElementById("complete-btn-replay");
+  const completeBtnLevels = document.getElementById("complete-btn-levels");
+  const completeBtnMainMenu = document.getElementById("complete-btn-main-menu");
+
+  // Exit Screen Controls
+  const exitBtnReturn = document.getElementById("exit-btn-return");
+  const exitBtnCloseTab = document.getElementById("exit-btn-close-tab");
+  const exitStatusNote = document.getElementById("exit-status-note");
+
+  const toastBanner = document.getElementById("toast-banner");
 
   if (!gameContainer || !canvas || !ctx) {
     return;
@@ -52,8 +156,166 @@
         };
 
   // ---------------------------------------------------------------------------
-  // 2. Game State Initialization
+  // 2. Web Audio Interface Synthesizer (Zero External Asset Dependencies)
   // ---------------------------------------------------------------------------
+  const AudioFX = (function createAudioFx() {
+    let audioCtx = null;
+    let lastHoverTime = 0;
+
+    function getContext() {
+      const AudioCtor = globalScope.AudioContext || globalScope.webkitAudioContext;
+      if (!AudioCtor) {
+        return null;
+      }
+      if (!audioCtx) {
+        audioCtx = new AudioCtor();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, duration, type, gainPeak, delay) {
+      const settings = gameState.settings;
+      if (!settings || !settings.sfxEnabled || settings.volume <= 0) {
+        return;
+      }
+      const ac = getContext();
+      if (!ac) {
+        return;
+      }
+
+      const startAt = ac.currentTime + (delay || 0);
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const vol = clamp(settings.volume, 0, 1) * gainPeak;
+
+      osc.type = type || "sine";
+      osc.frequency.setValueAtTime(freq, startAt);
+
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), startAt + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(startAt);
+      osc.stop(startAt + duration + 0.02);
+    }
+
+    function play(kind) {
+      const now = globalScope.performance ? globalScope.performance.now() : Date.now();
+      if (kind === "hover") {
+        if (now - lastHoverTime < 65) {
+          return;
+        }
+        lastHoverTime = now;
+        playTone(620, 0.045, "triangle", 0.045, 0);
+      } else if (kind === "click") {
+        playTone(520, 0.06, "sine", 0.1, 0);
+        playTone(760, 0.05, "triangle", 0.06, 0.02);
+      } else if (kind === "locked") {
+        playTone(210, 0.09, "sawtooth", 0.08, 0);
+        playTone(165, 0.12, "sawtooth", 0.08, 0.07);
+      } else if (kind === "pause") {
+        playTone(440, 0.08, "triangle", 0.09, 0);
+        playTone(330, 0.1, "triangle", 0.08, 0.06);
+      } else if (kind === "aligned") {
+        playTone(587.33, 0.09, "sine", 0.1, 0);
+        playTone(880, 0.14, "sine", 0.11, 0.06);
+      } else if (kind === "complete") {
+        playTone(523.25, 0.12, "triangle", 0.12, 0);
+        playTone(659.25, 0.12, "triangle", 0.12, 0.09);
+        playTone(783.99, 0.14, "triangle", 0.13, 0.18);
+        playTone(1046.5, 0.25, "sine", 0.14, 0.27);
+      }
+    }
+
+    return { play };
+  })();
+
+  // ---------------------------------------------------------------------------
+  // 3. Persistence & Game State Initialization
+  // ---------------------------------------------------------------------------
+
+  function readStorageJson(key) {
+    try {
+      if (!globalScope.localStorage) {
+        return null;
+      }
+      const raw = globalScope.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function writeStorageJson(key, value) {
+    try {
+      if (globalScope.localStorage) {
+        globalScope.localStorage.setItem(key, JSON.stringify(value));
+      }
+    } catch (_err) {
+      // Ignore storage quota or sandboxed file:// restrictions gracefully
+    }
+  }
+
+  /**
+   * Builds initial or restored level progress while enforcing sequential locks:
+   * Level 1 starts unlocked; each subsequent level unlocks only when the
+   * preceding level has been completed.
+   */
+  function buildLevelProgress(savedEntries) {
+    const entries = Array.isArray(savedEntries) ? savedEntries : [];
+    const progress = LEVEL_CATALOG.map((lvl, idx) => {
+      const saved = entries.find((item) => item && item.levelId === lvl.id) || {};
+      return {
+        levelId: lvl.id,
+        unlocked: idx === 0,
+        completed: Boolean(saved.completed),
+        bestAccuracyPct: typeof saved.bestAccuracyPct === "number" ? clamp(saved.bestAccuracyPct, 0, 100) : 0,
+        attempts: typeof saved.attempts === "number" ? Math.max(0, saved.attempts) : 0
+      };
+    });
+
+    for (let i = 1; i < progress.length; i += 1) {
+      progress[i].unlocked = Boolean(progress[i - 1].completed);
+    }
+
+    return progress;
+  }
+
+  function loadSavedSettings() {
+    const saved = readStorageJson(CONFIG.STORAGE_SETTINGS_KEY);
+    if (!saved || typeof saved !== "object") {
+      return { ...DEFAULT_SETTINGS };
+    }
+    return {
+      sfxEnabled: typeof saved.sfxEnabled === "boolean" ? saved.sfxEnabled : DEFAULT_SETTINGS.sfxEnabled,
+      volume: typeof saved.volume === "number" ? clamp(saved.volume, 0, 1) : DEFAULT_SETTINGS.volume,
+      showTelemetryDefault:
+        typeof saved.showTelemetryDefault === "boolean"
+          ? saved.showTelemetryDefault
+          : DEFAULT_SETTINGS.showTelemetryDefault,
+      showCrosshair:
+        typeof saved.showCrosshair === "boolean"
+          ? saved.showCrosshair
+          : DEFAULT_SETTINGS.showCrosshair,
+      reducedMotion:
+        typeof saved.reducedMotion === "boolean"
+          ? saved.reducedMotion
+          : DEFAULT_SETTINGS.reducedMotion
+    };
+  }
+
+  function saveSettings() {
+    writeStorageJson(CONFIG.STORAGE_SETTINGS_KEY, gameState.settings);
+  }
+
+  function saveProgress() {
+    writeStorageJson(CONFIG.STORAGE_PROGRESS_KEY, gameState.levelProgress);
+  }
 
   /**
    * Generates initial drifting clouds for the mountain sky.
@@ -132,33 +394,41 @@
   }
 
   /**
-   * Creates the central gameState object for Phase 1 and future phases.
+   * Creates the central gameState object for Phase 1 & Phase 2 screen states.
    */
   function createInitialGameState() {
     const totalLevels = LEVEL_CATALOG.length;
+    const settings = loadSavedSettings();
+    const savedProgress = readStorageJson(CONFIG.STORAGE_PROGRESS_KEY);
+    const levelProgress = buildLevelProgress(savedProgress);
 
     return {
-      phase: "PHASE_1_SETUP",
-      status: "ACTIVE", // "ACTIVE" | "PAUSED"
+      phase: "PHASE_2_NAVIGATION",
+      screen: SCREENS.MAIN_MENU,
+      returnScreen: SCREENS.MAIN_MENU,
+      status: "MENU", // "MENU" | "ACTIVE" | "PAUSED"
       isPaused: false,
 
       // Level progression architecture (preserved for 5+ playable levels)
       currentLevelIndex: 0,
+      previewLevelIndex: null,
       totalLevels,
       architectureValid: totalLevels >= CONFIG.MIN_LEVEL_ARCHITECTURE,
-      levelProgress: LEVEL_CATALOG.map((lvl, idx) => ({
-        levelId: lvl.id,
-        unlocked: idx === 0,
-        completed: false,
-        bestAccuracyPct: 0,
-        attempts: 0
-      })),
+      levelProgress,
       activeLevel: totalLevels > 0 ? createLevelRuntime(0) : null,
+      previewLevel: null,
+      levelTimerSeconds: 0,
+      lastCompletionStats: null,
 
-      // Calibration & simulation placeholders for Phase 2+
+      // Calibration & simulation state
       selectedTowerIndex: 0,
+      wasAllAligned: false,
       tram: {
         spanProgress: 0.42, // Positioned cleanly on the lower span in Phase 1
+        menuProgress: 0.72,
+        menuDirection: 1,
+        isDispatching: false,
+        dispatchProgress: 0,
         swayAngle: 0
       },
 
@@ -186,6 +456,14 @@
       input: {
         keys: Object.create(null),
         lastKeyPressed: "None",
+        dockNudgeDir: 0,
+        drag: {
+          active: false,
+          towerIndex: -1,
+          startY: 0,
+          startOffsetY: 0,
+          moved: false
+        },
         mouse: {
           x: CONFIG.LOGICAL_WIDTH * 0.5,
           y: CONFIG.LOGICAL_HEIGHT * 0.5,
@@ -203,10 +481,13 @@
         wheelAngle: 0
       },
 
-      // UI / HUD flags
+      // Settings & UI flags
+      settings,
       ui: {
-        showTelemetry: true,
-        hoveredTowerIndex: -1
+        showTelemetry: settings.showTelemetryDefault,
+        hoveredTowerIndex: -1,
+        resetArmed: false,
+        toastTimerId: null
       },
 
       rafId: null
@@ -216,38 +497,226 @@
   const gameState = createInitialGameState();
 
   // ---------------------------------------------------------------------------
-  // 3. Level Switching & HUD Synchronization
+  // 4. Level Progression, Alignment & Screen Navigation State Machine
   // ---------------------------------------------------------------------------
+
+  function isLevelUnlocked(levelIndex) {
+    const entry = gameState.levelProgress[levelIndex];
+    return Boolean(entry && entry.unlocked);
+  }
+
+  function getContinueLevelIndex() {
+    const nextUnfinished = gameState.levelProgress.findIndex(
+      (entry) => entry.unlocked && !entry.completed
+    );
+    if (nextUnfinished !== -1) {
+      return nextUnfinished;
+    }
+    // If all unlocked levels are completed, continue from the highest unlocked
+    for (let i = gameState.levelProgress.length - 1; i >= 0; i -= 1) {
+      if (gameState.levelProgress[i].unlocked) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  function isTowerAligned(tower) {
+    if (!tower) {
+      return false;
+    }
+    return Math.abs(tower.offsetY - tower.targetOffsetY) <= tower.toleranceY;
+  }
+
+  function computeCalibrationMetrics(level) {
+    if (!level || !Array.isArray(level.towers) || level.towers.length === 0) {
+      return { alignedCount: 0, totalCount: 0, allAligned: false, accuracyPct: 0 };
+    }
+
+    let alignedCount = 0;
+    let accuracySum = 0;
+
+    level.towers.forEach((tower) => {
+      const error = Math.abs(tower.offsetY - tower.targetOffsetY);
+      if (error <= tower.toleranceY) {
+        alignedCount += 1;
+      }
+      const scaleRef = Math.max(tower.toleranceY * 3.2, 12);
+      const towerAcc = clamp(100 - (error / scaleRef) * 55, 0, 100);
+      accuracySum += towerAcc;
+    });
+
+    const totalCount = level.towers.length;
+    return {
+      alignedCount,
+      totalCount,
+      allAligned: alignedCount === totalCount,
+      accuracyPct: Math.round(accuracySum / totalCount)
+    };
+  }
+
+  /**
+   * Displays a non-blocking feedback toast banner.
+   */
+  function showToast(message, variant) {
+    if (!toastBanner) {
+      return;
+    }
+    if (gameState.ui.toastTimerId) {
+      globalScope.clearTimeout(gameState.ui.toastTimerId);
+    }
+
+    toastBanner.textContent = message;
+    toastBanner.classList.remove("is-warning", "is-success");
+    if (variant === "warning") {
+      toastBanner.classList.add("is-warning");
+    } else if (variant === "success") {
+      toastBanner.classList.add("is-success");
+    }
+    toastBanner.hidden = false;
+
+    gameState.ui.toastTimerId = globalScope.setTimeout(() => {
+      toastBanner.hidden = true;
+      gameState.ui.toastTimerId = null;
+    }, 2600);
+  }
+
+  /**
+   * Transitions between JavaScript screen states and synchronizes all overlays.
+   * @param {string} targetScreen One of SCREENS.*
+   * @param {object} [options]
+   */
+  function navigateTo(targetScreen, options = {}) {
+    if (!Object.prototype.hasOwnProperty.call(SCREENS, targetScreen)) {
+      return;
+    }
+
+    const previousScreen = gameState.screen;
+    if (
+      (targetScreen === SCREENS.INSTRUCTIONS || targetScreen === SCREENS.SETTINGS) &&
+      previousScreen !== SCREENS.INSTRUCTIONS &&
+      previousScreen !== SCREENS.SETTINGS
+    ) {
+      gameState.returnScreen = previousScreen === SCREENS.PAUSED ? SCREENS.PAUSED : SCREENS.MAIN_MENU;
+    }
+
+    gameState.screen = targetScreen;
+    gameState.previewLevelIndex = null;
+    gameState.previewLevel = null;
+    gameState.input.keys = Object.create(null);
+    gameState.input.dockNudgeDir = 0;
+
+    if (targetScreen !== SCREENS.SETTINGS) {
+      disarmResetProgressButton();
+    }
+
+    if (targetScreen === SCREENS.EXIT && exitStatusNote) {
+      exitStatusNote.hidden = true;
+    }
+
+    if (targetScreen === SCREENS.PLAYING) {
+      gameState.isPaused = false;
+      gameState.status = "ACTIVE";
+    } else if (targetScreen === SCREENS.PAUSED) {
+      gameState.isPaused = true;
+      gameState.status = "PAUSED";
+    } else {
+      gameState.isPaused = false;
+      gameState.status = "MENU";
+    }
+
+    if (options.playSound) {
+      AudioFX.play(options.playSound);
+    }
+
+    syncScreenUi();
+    syncDomHud();
+    syncCalibrationDock();
+  }
 
   /**
    * Loads a level by zero-based index and resets level-specific state.
+   * Respects sequential level locking unless options.bypassLock is explicitly true.
+   *
    * @param {number} levelIndex
+   * @param {object} [options]
+   * @returns {boolean}
    */
-  function loadLevel(levelIndex) {
+  function loadLevel(levelIndex, options = {}) {
     if (levelIndex < 0 || levelIndex >= LEVEL_CATALOG.length) {
-      return;
+      return false;
+    }
+
+    if (!options.bypassLock && !isLevelUnlocked(levelIndex)) {
+      const prevCode = LEVEL_CATALOG[levelIndex - 1]
+        ? LEVEL_CATALOG[levelIndex - 1].code
+        : "previous level";
+      const targetCode = LEVEL_CATALOG[levelIndex].code;
+      AudioFX.play("locked");
+      showToast(`${targetCode} locked — complete ${prevCode} first`, "warning");
+      return false;
     }
 
     gameState.currentLevelIndex = levelIndex;
     gameState.activeLevel = createLevelRuntime(levelIndex);
     gameState.selectedTowerIndex = 0;
     gameState.ui.hoveredTowerIndex = -1;
+    gameState.wasAllAligned = false;
+    gameState.levelTimerSeconds = 0;
+    gameState.tram.spanProgress = 0.42;
+    gameState.tram.isDispatching = false;
+    gameState.tram.dispatchProgress = 0;
     gameState.tram.swayAngle = 0;
 
+    if (options.countAttempt && gameState.levelProgress[levelIndex]) {
+      gameState.levelProgress[levelIndex].attempts += 1;
+      saveProgress();
+    }
+
     syncDomHud();
+    syncCalibrationDock();
+    return true;
+  }
+
+  /**
+   * Loads an unlocked level and transitions directly into gameplay.
+   * @param {number} levelIndex
+   * @returns {boolean}
+   */
+  function startLevel(levelIndex) {
+    const loaded = loadLevel(levelIndex, { countAttempt: true });
+    if (!loaded) {
+      return false;
+    }
+    navigateTo(SCREENS.PLAYING);
+    return true;
   }
 
   /**
    * Resets the current level to its initial blueprint values.
    */
   function resetCurrentLevel() {
-    loadLevel(gameState.currentLevelIndex);
+    loadLevel(gameState.currentLevelIndex, { bypassLock: true });
+    if (gameState.screen === SCREENS.PAUSED || gameState.screen === SCREENS.LEVEL_COMPLETE) {
+      navigateTo(SCREENS.PLAYING);
+    }
   }
 
   /**
-   * Toggles the simulation pause state.
+   * Toggles between active gameplay and the working pause menu.
    */
   function togglePause() {
+    if (gameState.screen === SCREENS.PLAYING) {
+      AudioFX.play("pause");
+      navigateTo(SCREENS.PAUSED);
+      return;
+    }
+    if (gameState.screen === SCREENS.PAUSED) {
+      AudioFX.play("click");
+      navigateTo(SCREENS.PLAYING);
+      return;
+    }
+    // Fallback compatibility if called externally during non-gameplay states
     gameState.isPaused = !gameState.isPaused;
     gameState.status = gameState.isPaused ? "PAUSED" : "ACTIVE";
     syncDomHud();
@@ -262,6 +731,408 @@
   }
 
   /**
+   * Starts the tramway completion dispatch animation once all towers are aligned.
+   */
+  function dispatchTram() {
+    const level = gameState.activeLevel;
+    if (!level || gameState.screen !== SCREENS.PLAYING || gameState.tram.isDispatching) {
+      return;
+    }
+
+    const metrics = computeCalibrationMetrics(level);
+    if (!metrics.allAligned) {
+      AudioFX.play("locked");
+      showToast("Align every tower within tolerance before dispatching", "warning");
+      return;
+    }
+
+    const spanCount = Math.max(1, level.towers.length + 1);
+    gameState.tram.isDispatching = true;
+    gameState.tram.dispatchProgress = gameState.tram.spanProgress / spanCount;
+    AudioFX.play("aligned");
+    syncCalibrationDock();
+  }
+
+  /**
+   * Marks the active level completed, unlocks the next level, and opens Level Complete.
+   */
+  function completeCurrentLevel() {
+    const idx = gameState.currentLevelIndex;
+    const level = gameState.activeLevel;
+    if (!level) {
+      return;
+    }
+
+    const metrics = computeCalibrationMetrics(level);
+    const entry = gameState.levelProgress[idx];
+    if (entry) {
+      entry.completed = true;
+      entry.bestAccuracyPct = Math.max(entry.bestAccuracyPct, metrics.accuracyPct);
+    }
+
+    let unlockedNextLevel = null;
+    if (idx + 1 < gameState.levelProgress.length) {
+      gameState.levelProgress[idx + 1].unlocked = true;
+      unlockedNextLevel = LEVEL_CATALOG[idx + 1];
+    }
+
+    saveProgress();
+
+    gameState.lastCompletionStats = {
+      levelCode: level.code,
+      levelName: level.name,
+      accuracyPct: metrics.accuracyPct,
+      timeSeconds: gameState.levelTimerSeconds,
+      alignedCount: metrics.alignedCount,
+      totalTowers: metrics.totalCount,
+      unlockedNextLevel
+    };
+
+    AudioFX.play("complete");
+    navigateTo(SCREENS.LEVEL_COMPLETE);
+  }
+
+  function updateSetting(key, value) {
+    if (!Object.prototype.hasOwnProperty.call(gameState.settings, key)) {
+      return;
+    }
+    gameState.settings[key] = value;
+    if (key === "showTelemetryDefault") {
+      gameState.ui.showTelemetry = Boolean(value);
+    }
+    saveSettings();
+    syncSettingsUi();
+    syncDomHud();
+  }
+
+  function resetProgress() {
+    gameState.levelProgress = buildLevelProgress(null);
+    saveProgress();
+    loadLevel(0, { bypassLock: true });
+    renderLevelSelectCards();
+    syncMainMenuUi();
+    syncDomHud();
+    showToast("Progress reset — Levels 2–5 are locked again", "success");
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. DOM UI Synchronization & Screen Renderers
+  // ---------------------------------------------------------------------------
+
+  function syncScreenUi() {
+    Object.entries(screenOverlays).forEach(([screenName, el]) => {
+      if (!el) {
+        return;
+      }
+      const isActive = gameState.screen === screenName;
+      el.hidden = !isActive;
+      el.classList.toggle("is-active", isActive);
+    });
+
+    const showGameplayHud =
+      gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED;
+    if (hudOverlay) {
+      hudOverlay.classList.toggle("is-hidden", !showGameplayHud);
+    }
+
+    if (calibrationDock) {
+      calibrationDock.classList.toggle("is-hidden", gameState.screen !== SCREENS.PLAYING);
+    }
+
+    if (gameState.screen === SCREENS.MAIN_MENU) {
+      syncMainMenuUi();
+    } else if (gameState.screen === SCREENS.LEVEL_SELECT) {
+      renderLevelSelectCards();
+    } else if (gameState.screen === SCREENS.SETTINGS) {
+      syncSettingsUi();
+    } else if (gameState.screen === SCREENS.PAUSED) {
+      syncPauseMenuUi();
+    } else if (gameState.screen === SCREENS.LEVEL_COMPLETE) {
+      syncLevelCompleteUi();
+    }
+
+    document.body.classList.toggle("reduced-motion", Boolean(gameState.settings.reducedMotion));
+  }
+
+  function syncMainMenuUi() {
+    const completedCount = gameState.levelProgress.filter((p) => p.completed).length;
+    const continueIdx = getContinueLevelIndex();
+    const targetLevel = LEVEL_CATALOG[continueIdx] || LEVEL_CATALOG[0];
+
+    if (menuProgressPill) {
+      menuProgressPill.textContent = `${completedCount} / ${gameState.totalLevels} Sectors Completed`;
+    }
+    if (menuNextSectorPill && targetLevel) {
+      menuNextSectorPill.textContent =
+        completedCount >= gameState.totalLevels
+          ? "All 5 Sectors Mastered!"
+          : `Next: ${targetLevel.code} · ${targetLevel.name}`;
+    }
+    if (menuPlaySublabel && targetLevel) {
+      menuPlaySublabel.textContent =
+        completedCount > 0
+          ? `Continue ${targetLevel.code} · ${targetLevel.name}`
+          : `Launch ${targetLevel.code} · ${targetLevel.name}`;
+    }
+    if (menuSceneryCaption && gameState.activeLevel) {
+      menuSceneryCaption.textContent = `${gameState.activeLevel.code} · ${gameState.activeLevel.name}`;
+    }
+  }
+
+  function createLockSvg(isCompleted) {
+    if (isCompleted) {
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+    }
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>';
+  }
+
+  function createUnlockSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>';
+  }
+
+  function renderLevelSelectCards() {
+    if (!levelCardsGrid) {
+      return;
+    }
+
+    const unlockedCount = gameState.levelProgress.filter((p) => p.unlocked).length;
+    const completedCount = gameState.levelProgress.filter((p) => p.completed).length;
+
+    if (levelsProgressSummary) {
+      levelsProgressSummary.textContent = `${unlockedCount} / ${gameState.totalLevels} Unlocked · ${completedCount} Completed`;
+    }
+
+    levelCardsGrid.innerHTML = "";
+
+    LEVEL_CATALOG.forEach((level, idx) => {
+      const prog = gameState.levelProgress[idx] || {
+        unlocked: idx === 0,
+        completed: false,
+        bestAccuracyPct: 0
+      };
+      const isUnlocked = Boolean(prog.unlocked);
+      const isCompleted = Boolean(prog.completed);
+
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "level-card";
+      card.dataset.levelIndex = String(idx);
+      card.setAttribute("role", "listitem");
+
+      if (!isUnlocked) {
+        card.classList.add("is-locked");
+        card.setAttribute("aria-disabled", "true");
+      } else if (isCompleted) {
+        card.classList.add("is-completed");
+      }
+
+      const stateClass = isCompleted
+        ? "level-state-pill--completed"
+        : isUnlocked
+          ? "level-state-pill--unlocked"
+          : "level-state-pill--locked";
+      const stateIcon = isCompleted
+        ? createLockSvg(true)
+        : isUnlocked
+          ? createUnlockSvg()
+          : createLockSvg(false);
+      const stateText = isCompleted ? "COMPLETED" : isUnlocked ? "UNLOCKED" : "LOCKED";
+      const prevCode = idx > 0 && LEVEL_CATALOG[idx - 1] ? LEVEL_CATALOG[idx - 1].code : "";
+
+      const footerLeft = isCompleted
+        ? `Best: ${prog.bestAccuracyPct}%`
+        : isUnlocked
+          ? level.difficulty
+          : `Requires ${prevCode}`;
+
+      const footerCta = isUnlocked
+        ? isCompleted
+          ? "Replay Sector →"
+          : "Launch Sector →"
+        : "Locked";
+
+      card.innerHTML = `
+        <div class="level-card-top">
+          <span class="level-code-badge">${level.code}</span>
+          <span class="level-state-pill ${stateClass}">
+            ${stateIcon}
+            <span>${stateText}</span>
+          </span>
+        </div>
+        <div class="level-card-body">
+          <h3>${level.name}</h3>
+          <p>${level.subtitle}</p>
+        </div>
+        <div class="level-specs">
+          <span>${level.towers.length} ${level.towers.length === 1 ? "Pylon" : "Pylons"}</span>
+          <span>Wind ${level.environment.windSpeedMs.toFixed(1)} m/s</span>
+          <span>Tol &plusmn;${level.towers[0].toleranceY} px</span>
+        </div>
+        <div class="level-card-footer">
+          <span>${footerLeft}</span>
+          <span class="level-launch-cta">${footerCta}</span>
+        </div>
+      `;
+
+      card.addEventListener("mouseenter", () => {
+        if (isUnlocked) {
+          AudioFX.play("hover");
+          gameState.previewLevelIndex = idx;
+          gameState.previewLevel = createLevelRuntime(idx);
+        }
+      });
+
+      card.addEventListener("mouseleave", () => {
+        if (gameState.previewLevelIndex === idx) {
+          gameState.previewLevelIndex = null;
+          gameState.previewLevel = null;
+        }
+      });
+
+      card.addEventListener("click", (event) => {
+        if (!isUnlocked) {
+          AudioFX.play("locked");
+          card.classList.remove("is-denied");
+          void card.offsetWidth;
+          card.classList.add("is-denied");
+          showToast(
+            `${level.code} is locked. Complete ${prevCode} first!`,
+            "warning"
+          );
+          return;
+        }
+
+        spawnClickRipple(card, event);
+        AudioFX.play("click");
+        startLevel(idx);
+      });
+
+      levelCardsGrid.appendChild(card);
+    });
+
+    const guideCard = document.createElement("div");
+    guideCard.className = "level-guide-card";
+    guideCard.innerHTML = `
+      <div>
+        <div class="guide-eyebrow">SECTOR UNLOCK PROTOCOL</div>
+        <h3>Sequential Progression</h3>
+      </div>
+      <p>
+        Calibrate every pylon&rsquo;s sheave saddle inside the sector&rsquo;s tolerance band
+        and dispatch the tram to unlock the next alpine elevation.
+      </p>
+      <div class="level-guide-stats">
+        <span>Completed: ${completedCount}/${gameState.totalLevels}</span>
+        <span>Unlocked: ${unlockedCount}/${gameState.totalLevels}</span>
+      </div>
+    `;
+    levelCardsGrid.appendChild(guideCard);
+  }
+
+  function syncSettingsUi() {
+    const s = gameState.settings;
+    if (settingSfx) {
+      settingSfx.checked = s.sfxEnabled;
+    }
+    if (settingVolume) {
+      settingVolume.value = String(Math.round(s.volume * 100));
+      settingVolume.disabled = !s.sfxEnabled;
+    }
+    if (settingVolumeValue) {
+      settingVolumeValue.textContent = `${Math.round(s.volume * 100)}%`;
+    }
+    if (settingTelemetry) {
+      settingTelemetry.checked = s.showTelemetryDefault;
+    }
+    if (settingCrosshair) {
+      settingCrosshair.checked = s.showCrosshair;
+    }
+    if (settingReducedMotion) {
+      settingReducedMotion.checked = s.reducedMotion;
+    }
+  }
+
+  function syncPauseMenuUi() {
+    const level = gameState.activeLevel;
+    if (!level) {
+      return;
+    }
+    const metrics = computeCalibrationMetrics(level);
+    if (pauseLevelSubtitle) {
+      pauseLevelSubtitle.textContent = `${level.code} · ${level.name} (${level.difficulty})`;
+    }
+    if (pauseCalibrationSummary) {
+      pauseCalibrationSummary.textContent = metrics.allAligned
+        ? `${metrics.alignedCount} / ${metrics.totalCount} Towers Aligned · Ready to Dispatch`
+        : `${metrics.alignedCount} / ${metrics.totalCount} Towers Within Tolerance`;
+    }
+  }
+
+  function syncLevelCompleteUi() {
+    const stats = gameState.lastCompletionStats;
+    if (!stats) {
+      return;
+    }
+    if (completeLevelBadge) {
+      completeLevelBadge.textContent = `${stats.levelCode} CALIBRATED`;
+    }
+    if (completeLevelTitle) {
+      completeLevelTitle.textContent = `${stats.levelName} Complete!`;
+    }
+    if (completeUnlockNotice) {
+      completeUnlockNotice.textContent = stats.unlockedNextLevel
+        ? `Unlocked: ${stats.unlockedNextLevel.code} · ${stats.unlockedNextLevel.name}`
+        : "Congratulations! All 5 Alpine Sectors have been calibrated!";
+    }
+    if (completeAccuracy) {
+      completeAccuracy.textContent = `${stats.accuracyPct}%`;
+    }
+    if (completeTime) {
+      completeTime.textContent = `${stats.timeSeconds.toFixed(1)}s`;
+    }
+    if (completeTowers) {
+      completeTowers.textContent = `${stats.alignedCount} / ${stats.totalTowers}`;
+    }
+    if (completeBtnNext) {
+      completeBtnNext.hidden = !stats.unlockedNextLevel;
+    }
+  }
+
+  function syncCalibrationDock() {
+    const level = gameState.activeLevel;
+    if (!level) {
+      return;
+    }
+    const tower = level.towers[gameState.selectedTowerIndex];
+    const metrics = computeCalibrationMetrics(level);
+
+    if (dockTowerBadge && tower) {
+      dockTowerBadge.textContent = tower.id;
+      dockTowerBadge.classList.toggle("is-aligned", isTowerAligned(tower));
+    }
+    if (dockTowerOffset && tower) {
+      const sign = tower.offsetY >= 0 ? "+" : "";
+      dockTowerOffset.textContent = `Saddle: ${sign}${tower.offsetY.toFixed(1)} px (Tol ±${tower.toleranceY})`;
+    }
+    if (dockAlignmentSummary) {
+      dockAlignmentSummary.textContent = metrics.allAligned
+        ? `All ${metrics.totalCount} Towers Aligned!`
+        : `${metrics.alignedCount} / ${metrics.totalCount} Towers Aligned`;
+      dockAlignmentSummary.classList.toggle("is-aligned", metrics.allAligned);
+    }
+    if (btnDispatchTram) {
+      const canDispatch = metrics.allAligned && !gameState.tram.isDispatching;
+      btnDispatchTram.disabled = !canDispatch;
+      btnDispatchTram.classList.toggle("is-ready", canDispatch);
+      btnDispatchTram.textContent = gameState.tram.isDispatching
+        ? "Dispatching Tram to Summit..."
+        : metrics.allAligned
+          ? "Dispatch Tram (Enter)"
+          : "Align All Towers to Dispatch";
+    }
+  }
+
+  /**
    * Synchronizes the lightweight HTML HUD bar with current gameState.
    */
   function syncDomHud() {
@@ -271,7 +1142,18 @@
     }
 
     levelPills.forEach((pill, index) => {
+      const prog = gameState.levelProgress[index];
+      const unlocked = Boolean(prog && prog.unlocked);
+      const completed = Boolean(prog && prog.completed);
+      const titleName = LEVEL_CATALOG[index] ? LEVEL_CATALOG[index].name : `Level ${index + 1}`;
+
       pill.classList.toggle("is-active", index === gameState.currentLevelIndex);
+      pill.classList.toggle("is-locked", !unlocked);
+      pill.classList.toggle("is-completed", completed);
+      pill.setAttribute("aria-disabled", unlocked ? "false" : "true");
+      pill.title = unlocked
+        ? `${titleName} (Key ${index + 1})`
+        : `Locked — Complete Level ${index} first`;
     });
 
     if (btnPause) {
@@ -284,8 +1166,66 @@
     }
   }
 
+  function disarmResetProgressButton() {
+    gameState.ui.resetArmed = false;
+    if (settingResetProgress) {
+      settingResetProgress.textContent = "Reset Progress";
+      settingResetProgress.classList.remove("is-armed");
+    }
+  }
+
+  /**
+   * Adds a material-style expanding click ripple inside interactive UI buttons.
+   */
+  function spawnClickRipple(button, event) {
+    if (!button || gameState.settings.reducedMotion) {
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    const size = Math.max(rect.width, rect.height);
+    const x =
+      event && typeof event.clientX === "number" && event.clientX > 0
+        ? event.clientX - rect.left - size * 0.5
+        : rect.width * 0.5 - size * 0.5;
+    const y =
+      event && typeof event.clientY === "number" && event.clientY > 0
+        ? event.clientY - rect.top - size * 0.5
+        : rect.height * 0.5 - size * 0.5;
+
+    const ripple = document.createElement("span");
+    ripple.className = "click-ripple";
+    ripple.style.width = `${size}px`;
+    ripple.style.height = `${size}px`;
+    ripple.style.left = `${x}px`;
+    ripple.style.top = `${y}px`;
+    button.appendChild(ripple);
+    globalScope.setTimeout(() => {
+      if (ripple.parentNode) {
+        ripple.parentNode.removeChild(ripple);
+      }
+    }, 520);
+  }
+
+  function bindInteractiveButtonEffects(button, onClickHandler) {
+    if (!button) {
+      return;
+    }
+    button.addEventListener("mouseenter", () => {
+      AudioFX.play("hover");
+    });
+    button.addEventListener("click", (event) => {
+      spawnClickRipple(button, event);
+      AudioFX.play("click");
+      onClickHandler(event);
+      button.blur();
+    });
+  }
+
   // ---------------------------------------------------------------------------
-  // 4. Responsive Canvas Sizing & Coordinate Conversion
+  // 6. Responsive Canvas Sizing & Coordinate Conversion
   // ---------------------------------------------------------------------------
 
   /**
@@ -372,18 +1312,83 @@
     return closestIdx;
   }
 
+  function cycleSelectedTower(delta) {
+    const level = gameState.activeLevel;
+    if (!level || level.towers.length === 0) {
+      return;
+    }
+    gameState.selectedTowerIndex =
+      (gameState.selectedTowerIndex + delta + level.towers.length) %
+      level.towers.length;
+    syncCalibrationDock();
+  }
+
+  function nudgeSelectedTower(deltaPx) {
+    const level = gameState.activeLevel;
+    if (!level || gameState.screen !== SCREENS.PLAYING || gameState.tram.isDispatching) {
+      return;
+    }
+    const tower = level.towers[gameState.selectedTowerIndex];
+    if (!tower) {
+      return;
+    }
+    tower.offsetY = clamp(
+      tower.offsetY + deltaPx,
+      tower.minOffsetY,
+      tower.maxOffsetY
+    );
+    checkAlignmentStateChange(level);
+    syncCalibrationDock();
+  }
+
+  function checkAlignmentStateChange(level) {
+    const metrics = computeCalibrationMetrics(level);
+    if (metrics.allAligned && !gameState.wasAllAligned) {
+      AudioFX.play("aligned");
+    }
+    gameState.wasAllAligned = metrics.allAligned;
+  }
+
   // ---------------------------------------------------------------------------
-  // 5. Keyboard & Mouse Event Listeners
+  // 7. Keyboard, Mouse & Menu Event Listeners
   // ---------------------------------------------------------------------------
 
   function setupEventListeners() {
-    // Mouse listeners on the game canvas
+    // Mouse listeners on the game canvas (Phase 1 behavior preserved + vertical drag)
     canvas.addEventListener("mousemove", (event) => {
       const pos = clientToLogicalCoords(event.clientX, event.clientY);
-      gameState.input.mouse.x = pos.x;
-      gameState.input.mouse.y = pos.y;
-      gameState.input.mouse.isInside = true;
-      gameState.ui.hoveredTowerIndex = findHoveredTower(pos.x, pos.y);
+      const mouse = gameState.input.mouse;
+      mouse.x = pos.x;
+      mouse.y = pos.y;
+      mouse.isInside = true;
+
+      if (gameState.screen !== SCREENS.PLAYING) {
+        gameState.ui.hoveredTowerIndex = -1;
+        canvas.classList.remove("is-hovering-tower");
+        return;
+      }
+
+      const drag = gameState.input.drag;
+      if (drag.active && !gameState.tram.isDispatching && gameState.activeLevel) {
+        const dy = pos.y - drag.startY;
+        if (Math.abs(dy) > 3) {
+          drag.moved = true;
+        }
+        const tower = gameState.activeLevel.towers[drag.towerIndex];
+        if (tower && drag.moved) {
+          tower.offsetY = clamp(
+            drag.startOffsetY + dy,
+            tower.minOffsetY,
+            tower.maxOffsetY
+          );
+          checkAlignmentStateChange(gameState.activeLevel);
+          syncCalibrationDock();
+        }
+      }
+
+      const hovered = findHoveredTower(pos.x, pos.y);
+      gameState.ui.hoveredTowerIndex = hovered;
+      canvas.classList.toggle("is-hovering-tower", hovered !== -1);
     });
 
     canvas.addEventListener("mousedown", (event) => {
@@ -397,31 +1402,54 @@
       mouse.lastClick = { x: pos.x, y: pos.y };
       mouse.clickPulse = 1;
 
+      if (gameState.screen !== SCREENS.PLAYING) {
+        return;
+      }
+
       const hitTower = findHoveredTower(pos.x, pos.y);
-      if (hitTower !== -1) {
+      if (hitTower !== -1 && gameState.activeLevel) {
         gameState.selectedTowerIndex = hitTower;
+        AudioFX.play("click");
+        const tower = gameState.activeLevel.towers[hitTower];
+        gameState.input.drag = {
+          active: true,
+          towerIndex: hitTower,
+          startY: pos.y,
+          startOffsetY: tower.offsetY,
+          moved: false
+        };
+        syncCalibrationDock();
       }
     });
 
     canvas.addEventListener("mouseup", () => {
       gameState.input.mouse.isDown = false;
+      gameState.input.drag.active = false;
     });
 
     canvas.addEventListener("mouseleave", () => {
       gameState.input.mouse.isInside = false;
       gameState.input.mouse.isDown = false;
+      gameState.input.drag.active = false;
       gameState.ui.hoveredTowerIndex = -1;
+      canvas.classList.remove("is-hovering-tower");
     });
 
     // Keyboard listeners on window
     globalScope.addEventListener("keydown", (event) => {
-      const preventKeys = [
-        "Space",
-        "ArrowUp",
-        "ArrowDown",
-        "ArrowLeft",
-        "ArrowRight"
-      ];
+      const activeEl = document.activeElement;
+      const isFocusedControl =
+        activeEl &&
+        activeEl !== document.body &&
+        activeEl !== canvas &&
+        ["BUTTON", "INPUT", "SELECT", "TEXTAREA", "A"].includes(activeEl.tagName);
+
+      const inGameplay =
+        gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED;
+      const preventKeys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+      if (inGameplay && !isFocusedControl) {
+        preventKeys.push("Space");
+      }
       if (preventKeys.includes(event.code)) {
         event.preventDefault();
       }
@@ -433,7 +1461,7 @@
         return;
       }
 
-      handleDiscreteKeyAction(event.code);
+      handleDiscreteKeyAction(event.code, isFocusedControl);
     });
 
     globalScope.addEventListener("keyup", (event) => {
@@ -444,39 +1472,164 @@
     globalScope.addEventListener("blur", () => {
       gameState.input.keys = Object.create(null);
       gameState.input.mouse.isDown = false;
+      gameState.input.drag.active = false;
+      gameState.input.dockNudgeDir = 0;
     });
 
-    // HUD button interactions (blur after click so Space doesn't double-trigger)
+    // Phase 1 HUD button interactions (preserved & lock-aware)
     levelPills.forEach((pill) => {
-      pill.addEventListener("click", () => {
+      pill.addEventListener("mouseenter", () => {
+        const levelIdx = Number(pill.dataset.level);
+        if (!Number.isNaN(levelIdx) && isLevelUnlocked(levelIdx)) {
+          AudioFX.play("hover");
+        }
+      });
+      pill.addEventListener("click", (event) => {
         const levelIdx = Number(pill.dataset.level);
         if (!Number.isNaN(levelIdx)) {
-          loadLevel(levelIdx);
+          if (loadLevel(levelIdx, { countAttempt: true })) {
+            spawnClickRipple(pill, event);
+            AudioFX.play("click");
+            if (gameState.screen === SCREENS.PAUSED) {
+              navigateTo(SCREENS.PLAYING);
+            }
+          }
         }
         pill.blur();
       });
     });
 
-    if (btnPause) {
-      btnPause.addEventListener("click", () => {
-        togglePause();
-        btnPause.blur();
+    bindInteractiveButtonEffects(btnPause, () => togglePause());
+    bindInteractiveButtonEffects(btnReset, () => resetCurrentLevel());
+    bindInteractiveButtonEffects(btnHud, () => toggleTelemetry());
+    bindInteractiveButtonEffects(btnMenu, () => {
+      if (gameState.screen === SCREENS.PLAYING) {
+        navigateTo(SCREENS.PAUSED, { playSound: "pause" });
+      } else {
+        navigateTo(SCREENS.MAIN_MENU);
+      }
+    });
+
+    // Calibration Dock Controls
+    bindInteractiveButtonEffects(btnPrevTower, () => cycleSelectedTower(-1));
+    bindInteractiveButtonEffects(btnNextTower, () => cycleSelectedTower(1));
+    bindHoldNudgeButton(btnSheaveUp, -1);
+    bindHoldNudgeButton(btnSheaveDown, 1);
+    bindInteractiveButtonEffects(btnDispatchTram, () => dispatchTram());
+
+    // Main Menu Buttons
+    bindInteractiveButtonEffects(menuBtnPlay, () => {
+      startLevel(getContinueLevelIndex());
+    });
+    bindInteractiveButtonEffects(menuBtnLevels, () => navigateTo(SCREENS.LEVEL_SELECT));
+    bindInteractiveButtonEffects(menuBtnInstructions, () => navigateTo(SCREENS.INSTRUCTIONS));
+    bindInteractiveButtonEffects(menuBtnSettings, () => navigateTo(SCREENS.SETTINGS));
+    bindInteractiveButtonEffects(menuBtnExit, () => navigateTo(SCREENS.EXIT));
+
+    // Level Selection Buttons
+    bindInteractiveButtonEffects(levelsBtnBack, () => navigateTo(SCREENS.MAIN_MENU));
+
+    // Instructions Buttons
+    bindInteractiveButtonEffects(instructionsBtnBack, () => {
+      navigateTo(gameState.returnScreen || SCREENS.MAIN_MENU);
+    });
+    bindInteractiveButtonEffects(instructionsBtnPlay, () => {
+      if (gameState.returnScreen === SCREENS.PAUSED) {
+        navigateTo(SCREENS.PLAYING);
+      } else {
+        startLevel(getContinueLevelIndex());
+      }
+    });
+
+    // Settings Controls
+    bindInteractiveButtonEffects(settingsBtnBack, () => {
+      navigateTo(gameState.returnScreen || SCREENS.MAIN_MENU);
+    });
+
+    if (settingSfx) {
+      settingSfx.addEventListener("change", () => {
+        updateSetting("sfxEnabled", settingSfx.checked);
+        if (settingSfx.checked) {
+          AudioFX.play("click");
+        }
+      });
+    }
+    if (settingVolume) {
+      settingVolume.addEventListener("input", () => {
+        const vol = clamp(Number(settingVolume.value) / 100, 0, 1);
+        updateSetting("volume", vol);
+      });
+    }
+    if (settingTelemetry) {
+      settingTelemetry.addEventListener("change", () => {
+        AudioFX.play("click");
+        updateSetting("showTelemetryDefault", settingTelemetry.checked);
+      });
+    }
+    if (settingCrosshair) {
+      settingCrosshair.addEventListener("change", () => {
+        AudioFX.play("click");
+        updateSetting("showCrosshair", settingCrosshair.checked);
+      });
+    }
+    if (settingReducedMotion) {
+      settingReducedMotion.addEventListener("change", () => {
+        AudioFX.play("click");
+        updateSetting("reducedMotion", settingReducedMotion.checked);
+      });
+    }
+    if (settingResetProgress) {
+      settingResetProgress.addEventListener("click", (event) => {
+        spawnClickRipple(settingResetProgress, event);
+        if (!gameState.ui.resetArmed) {
+          gameState.ui.resetArmed = true;
+          settingResetProgress.textContent = "Confirm Reset?";
+          settingResetProgress.classList.add("is-armed");
+          AudioFX.play("pause");
+        } else {
+          AudioFX.play("click");
+          disarmResetProgressButton();
+          resetProgress();
+        }
+        settingResetProgress.blur();
       });
     }
 
-    if (btnReset) {
-      btnReset.addEventListener("click", () => {
-        resetCurrentLevel();
-        btnReset.blur();
-      });
-    }
+    // Working Pause Menu Buttons
+    bindInteractiveButtonEffects(pauseBtnResume, () => navigateTo(SCREENS.PLAYING));
+    bindInteractiveButtonEffects(pauseBtnRestart, () => resetCurrentLevel());
+    bindInteractiveButtonEffects(pauseBtnLevels, () => navigateTo(SCREENS.LEVEL_SELECT));
+    bindInteractiveButtonEffects(pauseBtnInstructions, () => navigateTo(SCREENS.INSTRUCTIONS));
+    bindInteractiveButtonEffects(pauseBtnSettings, () => navigateTo(SCREENS.SETTINGS));
+    bindInteractiveButtonEffects(pauseBtnMainMenu, () => navigateTo(SCREENS.MAIN_MENU));
 
-    if (btnHud) {
-      btnHud.addEventListener("click", () => {
-        toggleTelemetry();
-        btnHud.blur();
-      });
-    }
+    // Level Complete Modal Buttons
+    bindInteractiveButtonEffects(completeBtnNext, () => {
+      const nextIdx = gameState.currentLevelIndex + 1;
+      if (nextIdx < LEVEL_CATALOG.length) {
+        startLevel(nextIdx);
+      } else {
+        navigateTo(SCREENS.LEVEL_SELECT);
+      }
+    });
+    bindInteractiveButtonEffects(completeBtnReplay, () => resetCurrentLevel());
+    bindInteractiveButtonEffects(completeBtnLevels, () => navigateTo(SCREENS.LEVEL_SELECT));
+    bindInteractiveButtonEffects(completeBtnMainMenu, () => navigateTo(SCREENS.MAIN_MENU));
+
+    // Exit Screen Buttons
+    bindInteractiveButtonEffects(exitBtnReturn, () => navigateTo(SCREENS.MAIN_MENU));
+    bindInteractiveButtonEffects(exitBtnCloseTab, () => {
+      try {
+        globalScope.close();
+      } catch (_err) {
+        // Ignored when browser blocks script tab closure
+      }
+      if (exitStatusNote) {
+        exitStatusNote.textContent =
+          "Browser security keeps user-opened tabs active — you may safely close this tab or return to the Main Menu.";
+        exitStatusNote.hidden = false;
+      }
+    });
 
     // Responsive container resize observation
     if (typeof ResizeObserver === "function") {
@@ -486,13 +1639,75 @@
     globalScope.addEventListener("resize", resizeCanvas);
   }
 
+  function bindHoldNudgeButton(button, dir) {
+    if (!button) {
+      return;
+    }
+    button.addEventListener("mouseenter", () => AudioFX.play("hover"));
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      spawnClickRipple(button, event);
+      AudioFX.play("click");
+      nudgeSelectedTower(dir * 2.5);
+      gameState.input.dockNudgeDir = dir;
+    });
+    const clearDir = () => {
+      if (gameState.input.dockNudgeDir === dir) {
+        gameState.input.dockNudgeDir = 0;
+      }
+    };
+    button.addEventListener("pointerup", clearDir);
+    button.addEventListener("pointerleave", clearDir);
+    button.addEventListener("pointercancel", clearDir);
+    button.addEventListener("click", () => button.blur());
+  }
+
   /**
-   * Handles single-press keyboard shortcuts (pause, reset, level switching).
+   * Handles single-press keyboard shortcuts across screen states.
    * @param {string} code
+   * @param {boolean} [isFocusedControl]
    */
-  function handleDiscreteKeyAction(code) {
-    if (code === "Space" || code === "KeyP") {
-      togglePause();
+  function handleDiscreteKeyAction(code, isFocusedControl) {
+    if (code === "Escape") {
+      if (gameState.screen === SCREENS.PLAYING) {
+        AudioFX.play("pause");
+        navigateTo(SCREENS.PAUSED);
+      } else if (gameState.screen === SCREENS.PAUSED) {
+        AudioFX.play("click");
+        navigateTo(SCREENS.PLAYING);
+      } else if (
+        gameState.screen === SCREENS.INSTRUCTIONS ||
+        gameState.screen === SCREENS.SETTINGS
+      ) {
+        AudioFX.play("click");
+        navigateTo(gameState.returnScreen || SCREENS.MAIN_MENU);
+      } else if (
+        gameState.screen === SCREENS.LEVEL_SELECT ||
+        gameState.screen === SCREENS.EXIT
+      ) {
+        AudioFX.play("click");
+        navigateTo(SCREENS.MAIN_MENU);
+      }
+      return;
+    }
+
+    if (code === "KeyP" || (code === "Space" && !isFocusedControl)) {
+      if (
+        gameState.screen === SCREENS.PLAYING ||
+        gameState.screen === SCREENS.PAUSED
+      ) {
+        togglePause();
+      }
+      return;
+    }
+
+    // Gameplay shortcuts only run while actively playing
+    if (gameState.screen !== SCREENS.PLAYING) {
+      return;
+    }
+
+    if (code === "Enter" && !isFocusedControl) {
+      dispatchTram();
       return;
     }
 
@@ -510,19 +1725,16 @@
     const level = gameState.activeLevel;
     if (level && level.towers.length > 0) {
       if (code === "ArrowRight" || code === "KeyD") {
-        gameState.selectedTowerIndex =
-          (gameState.selectedTowerIndex + 1) % level.towers.length;
+        cycleSelectedTower(1);
         return;
       }
       if (code === "ArrowLeft" || code === "KeyA") {
-        gameState.selectedTowerIndex =
-          (gameState.selectedTowerIndex - 1 + level.towers.length) %
-          level.towers.length;
+        cycleSelectedTower(-1);
         return;
       }
     }
 
-    // Quick-switch Levels 1-5 via number row or numpad
+    // Quick-switch Levels 1-5 via number row or numpad (respecting locks)
     const levelKeyMap = {
       Digit1: 0,
       Numpad1: 0,
@@ -536,20 +1748,27 @@
       Numpad5: 4
     };
     if (Object.prototype.hasOwnProperty.call(levelKeyMap, code)) {
-      loadLevel(levelKeyMap[code]);
+      loadLevel(levelKeyMap[code], { countAttempt: true });
     }
   }
 
   // ---------------------------------------------------------------------------
-  // 6. Update Step (Framerate-Independent)
+  // 8. Update Step (Framerate-Independent)
   // ---------------------------------------------------------------------------
 
+  function getDisplayLevel() {
+    if (gameState.screen === SCREENS.LEVEL_SELECT && gameState.previewLevel) {
+      return gameState.previewLevel;
+    }
+    return gameState.activeLevel;
+  }
+
   /**
-   * Advances ambient mountain atmosphere, input test adjustments, and timers.
+   * Advances ambient mountain atmosphere, menu scenery tram, and calibration controls.
    * @param {number} dt Delta time in seconds
    */
   function update(dt) {
-    const level = gameState.activeLevel;
+    const level = getDisplayLevel();
     if (!level) {
       return;
     }
@@ -562,38 +1781,76 @@
       );
     }
 
-    if (gameState.isPaused) {
+    if (gameState.isPaused || gameState.screen === SCREENS.PAUSED) {
       return;
     }
 
     gameState.time.elapsed += dt;
 
     // Gentle bullwheel & sheave idle rotation
+    const wheelSpeed = gameState.tram.isDispatching ? 2.1 : 0.7;
     gameState.scenery.wheelAngle =
-      (gameState.scenery.wheelAngle + dt * 0.7) % (Math.PI * 2);
+      (gameState.scenery.wheelAngle + dt * wheelSpeed) % (Math.PI * 2);
 
     // Subtle wind-driven cabin sway
     const windFactor = level.environment.windSpeedMs * 0.0045;
-    gameState.tram.swayAngle =
-      Math.sin(gameState.time.elapsed * 1.9) * (0.018 + windFactor);
+    gameState.tram.swayAngle = gameState.settings.reducedMotion
+      ? 0
+      : Math.sin(gameState.time.elapsed * 1.9) * (0.018 + windFactor);
 
     // Drift clouds across the mountain sky
     const windDir = level.environment.windDirection || 1;
     const windBoost = 1 + level.environment.windSpeedMs * 0.14;
-    gameState.scenery.clouds.forEach((cloud) => {
-      cloud.x += cloud.speed * windBoost * windDir * dt;
-      if (cloud.x > CONFIG.LOGICAL_WIDTH + 140) {
-        cloud.x = -140;
-      } else if (cloud.x < -140) {
-        cloud.x = CONFIG.LOGICAL_WIDTH + 140;
-      }
-    });
+    if (!gameState.settings.reducedMotion) {
+      gameState.scenery.clouds.forEach((cloud) => {
+        cloud.x += cloud.speed * windBoost * windDir * dt;
+        if (cloud.x > CONFIG.LOGICAL_WIDTH + 140) {
+          cloud.x = -140;
+        } else if (cloud.x < -140) {
+          cloud.x = CONFIG.LOGICAL_WIDTH + 140;
+        }
+      });
+    }
 
-    // Live keyboard calibration preview for selected tower sheave saddle
+    // Menu background scenery: smoothly glide tram cabin across open mountain spans
+    if (gameState.screen !== SCREENS.PLAYING && gameState.screen !== SCREENS.LEVEL_COMPLETE) {
+      if (!gameState.settings.reducedMotion) {
+        const minMenuX = gameState.screen === SCREENS.MAIN_MENU ? 0.54 : 0.08;
+        gameState.tram.menuProgress +=
+          gameState.tram.menuDirection * CONFIG.MENU_TRAM_SPEED * dt;
+        if (gameState.tram.menuProgress >= 0.92) {
+          gameState.tram.menuProgress = 0.92;
+          gameState.tram.menuDirection = -1;
+        } else if (gameState.tram.menuProgress <= minMenuX) {
+          gameState.tram.menuProgress = minMenuX;
+          gameState.tram.menuDirection = 1;
+        }
+      }
+      return;
+    }
+
+    if (gameState.screen !== SCREENS.PLAYING) {
+      return;
+    }
+
+    // Gameplay timer and completion dispatch animation
+    if (gameState.tram.isDispatching) {
+      gameState.tram.dispatchProgress += CONFIG.DISPATCH_SPEED * dt;
+      if (gameState.tram.dispatchProgress >= 0.95) {
+        gameState.tram.dispatchProgress = 0.95;
+        gameState.tram.isDispatching = false;
+        completeCurrentLevel();
+      }
+      return;
+    }
+
+    gameState.levelTimerSeconds += dt;
+
+    // Live keyboard or dock calibration adjustment for selected tower sheave saddle
     const selectedTower = level.towers[gameState.selectedTowerIndex];
     if (selectedTower) {
       const keys = gameState.input.keys;
-      let moveY = 0;
+      let moveY = gameState.input.dockNudgeDir || 0;
       if (keys.ArrowUp || keys.KeyW) {
         moveY -= 1;
       }
@@ -602,16 +1859,18 @@
       }
       if (moveY !== 0) {
         selectedTower.offsetY = clamp(
-          selectedTower.offsetY + moveY * CONFIG.TOWER_ADJUST_SPEED * dt,
+          selectedTower.offsetY + clamp(moveY, -1, 1) * CONFIG.TOWER_ADJUST_SPEED * dt,
           selectedTower.minOffsetY,
           selectedTower.maxOffsetY
         );
+        checkAlignmentStateChange(level);
+        syncCalibrationDock();
       }
     }
   }
 
   // ---------------------------------------------------------------------------
-  // 7. Rendering Pipeline (Mountain Tramway Scene + Phase 1 Feedback)
+  // 9. Rendering Pipeline (Mountain Tramway Scene + Telemetry & Guides)
   // ---------------------------------------------------------------------------
 
   function render() {
@@ -625,26 +1884,33 @@
     );
     ctx.clearRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
 
-    const level = gameState.activeLevel;
+    const level = getDisplayLevel();
     if (!level) {
       renderMissingLevelsFallback();
       return;
     }
+
+    const isGameplayView =
+      gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED;
 
     renderSkyAndClouds(level);
     renderDistantPeaks(level);
     renderMidgroundRidge(level);
     renderForegroundTerrain(level);
     renderTramwayStations(level);
-    renderSupportTowers(level);
+    renderSupportTowers(level, isGameplayView);
     renderCablesAndCabin(level);
-    renderInteractiveOverlay(level);
 
-    if (gameState.ui.showTelemetry) {
+    if (gameState.screen === SCREENS.PLAYING) {
+      renderInteractiveOverlay();
+    }
+
+    if (isGameplayView && gameState.ui.showTelemetry) {
       renderTelemetryCard(level);
     }
 
-    if (gameState.isPaused) {
+    // Preserve Phase 1 canvas pause banner fallback if DOM pause overlay is absent
+    if (gameState.isPaused && !screenOverlays[SCREENS.PAUSED]) {
       renderPausedBanner();
     }
   }
@@ -925,11 +2191,13 @@
     ctx.restore();
   }
 
-  function renderSupportTowers(level) {
+  function renderSupportTowers(level, showCalibrationGuides) {
     level.towers.forEach((tower, idx) => {
-      const isSelected = idx === gameState.selectedTowerIndex;
-      const isHovered = idx === gameState.ui.hoveredTowerIndex;
+      const isSelected = showCalibrationGuides && idx === gameState.selectedTowerIndex;
+      const isHovered = showCalibrationGuides && idx === gameState.ui.hoveredTowerIndex;
+      const aligned = isTowerAligned(tower);
       const saddleY = tower.baseTopY + tower.offsetY;
+      const targetSaddleY = tower.baseTopY + tower.targetOffsetY;
 
       ctx.save();
 
@@ -968,6 +2236,27 @@
         ctx.stroke();
       }
 
+      // Target tolerance guide band during gameplay
+      if (showCalibrationGuides) {
+        const bandTop = targetSaddleY - tower.toleranceY;
+        const bandHeight = tower.toleranceY * 2;
+        ctx.fillStyle = aligned
+          ? "rgba(16, 185, 129, 0.22)"
+          : "rgba(56, 189, 248, 0.14)";
+        ctx.fillRect(tower.x - 32, bandTop, 64, bandHeight);
+
+        ctx.strokeStyle = aligned
+          ? "rgba(52, 211, 153, 0.9)"
+          : "rgba(56, 189, 248, 0.75)";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(tower.x - 36, targetSaddleY);
+        ctx.lineTo(tower.x + 36, targetSaddleY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       // Vertical calibration mast extension inside top of pylon
       ctx.strokeStyle = "#cbd5e1";
       ctx.lineWidth = 4;
@@ -983,7 +2272,12 @@
       // Sheave battery beam & grooved roller wheels
       const beamSpan = (tower.sheaveCount - 1) * (tower.sheaveRadius * 2.15);
       const beamWidth = Math.max(34, beamSpan + 18);
-      ctx.fillStyle = isSelected ? "#f59e0b" : "#64748b";
+      ctx.fillStyle =
+        showCalibrationGuides && aligned
+          ? "#10b981"
+          : isSelected
+            ? "#f59e0b"
+            : "#64748b";
       ctx.fillRect(tower.x - beamWidth * 0.5, saddleY - 3, beamWidth, 6);
 
       const startX = tower.x - beamSpan * 0.5;
@@ -998,14 +2292,16 @@
           tower.sheaveRadius,
           gameState.scenery.wheelAngle * 1.8,
           isSelected ? "#fde68a" : "#cbd5e1",
-          "#38bdf8"
+          showCalibrationGuides && aligned ? "#10b981" : "#38bdf8"
         );
       }
 
       // Hover / selection engineering indicator ring
       if (isSelected || isHovered) {
         ctx.strokeStyle = isSelected
-          ? "rgba(245, 158, 11, 0.9)"
+          ? aligned
+            ? "rgba(52, 211, 153, 0.95)"
+            : "rgba(245, 158, 11, 0.9)"
           : "rgba(56, 189, 248, 0.85)";
         ctx.lineWidth = 1.6;
         ctx.setLineDash([4, 3]);
@@ -1016,7 +2312,12 @@
       }
 
       // Tower ID tag above saddle
-      ctx.fillStyle = isSelected ? "#fbbf24" : "#cbd5e1";
+      ctx.fillStyle =
+        showCalibrationGuides && aligned
+          ? "#6ee7b7"
+          : isSelected
+            ? "#fbbf24"
+            : "#cbd5e1";
       ctx.font = "700 11px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.fillText(tower.id, tower.x, saddleY - tower.sheaveRadius * 2 - 14);
@@ -1062,6 +2363,21 @@
     const dx = 2 * inv * (ctrl.x - p0.x) + 2 * t * (p2.x - ctrl.x);
     const dy = 2 * inv * (ctrl.y - p0.y) + 2 * t * (p2.y - ctrl.y);
     return { x, y, angle: Math.atan2(dy, dx) };
+  }
+
+  /**
+   * Evaluates a normalized [0, 1] progress value across all cable spans.
+   */
+  function evalCablePathPoint(spans, totalProgress) {
+    if (spans.length === 0) {
+      return { x: 0, y: 0, angle: 0 };
+    }
+    const clamped = clamp(totalProgress, 0, 0.999999);
+    const scaled = clamped * spans.length;
+    const spanIndex = Math.min(spans.length - 1, Math.floor(scaled));
+    const localT = scaled - spanIndex;
+    const span = spans[spanIndex];
+    return evalQuadraticPoint(span.p0, span.ctrl, span.p2, localT);
   }
 
   function renderCablesAndCabin(level) {
@@ -1126,14 +2442,20 @@
     });
     ctx.stroke();
 
-    // Render alpine tram cabin hanging cleanly on the first span
+    // Determine tram cabin progress along the spans
     if (spans.length > 0) {
-      const cabinPoint = evalQuadraticPoint(
-        spans[0].p0,
-        spans[0].ctrl,
-        spans[0].p2,
-        gameState.tram.spanProgress
-      );
+      let totalProgress;
+      if (gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED) {
+        totalProgress = gameState.tram.isDispatching
+          ? gameState.tram.dispatchProgress
+          : gameState.tram.spanProgress / spans.length;
+      } else if (gameState.screen === SCREENS.LEVEL_COMPLETE) {
+        totalProgress = 0.94;
+      } else {
+        totalProgress = gameState.tram.menuProgress;
+      }
+
+      const cabinPoint = evalCablePathPoint(spans, totalProgress);
       drawTramCabin(cabinPoint.x, cabinPoint.y, cabinPoint.angle);
     }
   }
@@ -1204,8 +2526,8 @@
       ctx.restore();
     }
 
-    // Engineering crosshair reticle when cursor is inside canvas
-    if (mouse.isInside) {
+    // Engineering crosshair reticle when cursor is inside canvas & enabled in settings
+    if (mouse.isInside && gameState.settings.showCrosshair) {
       ctx.save();
       ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
       ctx.lineWidth = 1.2;
@@ -1289,7 +2611,7 @@
       cardY + 123
     );
     ctx.fillText(
-      "      [Space] Pause  [R] Reset   [H] Toggle HUD",
+      "      [Space/Esc] Pause  [Enter] Dispatch  [R] Reset  [H] HUD",
       cardX + 12,
       cardY + 139
     );
@@ -1348,7 +2670,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 8. Main Game Loop (requestAnimationFrame)
+  // 10. Main Game Loop (requestAnimationFrame)
   // ---------------------------------------------------------------------------
 
   function gameLoop(timestamp) {
@@ -1379,20 +2701,30 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 9. Boot Sequence
+  // 11. Boot Sequence
   // ---------------------------------------------------------------------------
 
   function boot() {
     resizeCanvas();
     setupEventListeners();
-    syncDomHud();
+    renderLevelSelectCards();
+    syncSettingsUi();
+    navigateTo(SCREENS.MAIN_MENU);
 
-    // Expose read-only inspection hooks for debugging in browser DevTools
+    // Expose inspection & navigation hooks for debugging in browser DevTools
     globalScope.CableSheaveApp = {
+      SCREENS,
       getState: () => gameState,
+      navigateTo,
+      startLevel,
       loadLevel,
       resetCurrentLevel,
-      togglePause
+      togglePause,
+      toggleTelemetry,
+      dispatchTram,
+      completeCurrentLevel,
+      updateSetting,
+      resetProgress
     };
 
     gameState.rafId = globalScope.requestAnimationFrame(gameLoop);
