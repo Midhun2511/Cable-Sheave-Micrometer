@@ -1,17 +1,8 @@
 /**
  * script.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Phase 1 + Phase 2 + Phase 3 Core Engine
- *
- * Responsibilities:
- *  1. Responsive single-screen 1280x720 HTML5 Canvas with HiDPI scaling
- *  2. JS state-driven screen navigation (Main Menu, Level Selection,
- *     Instructions, Settings, Gameplay, Pause Menu, Level Complete, Exit)
- *  3. Sequential level locking & saved progression across 5 mountain sectors
- *  4. Multi-layer cached Mountain Tramway Environment (offscreen layer buffers,
- *     5 unique level themes, clouds, weather particles, suspended platforms,
- *     narrow bridges, supporting towers, and aerial tramway cables)
- *  5. Standardized 2D collision descriptors & query utilities for all objects
+ * Cable-Sheave Calibration Challenge — Phases 1 + 2 + 3 + 4 Core Engine
+ * Phase 4 adds Rolling Marble Physics via the `RollingMarble` module.
  */
 
 (function initializeGame(globalScope) {
@@ -68,6 +59,7 @@
 
   // Gameplay Calibration Dock DOM
   const calibrationDock = document.getElementById("calibration-dock");
+  const bottomGameplayBar = document.getElementById("bottom-gameplay-bar");
   const dockTowerBadge = document.getElementById("dock-tower-badge");
   const dockTowerOffset = document.getElementById("dock-tower-offset");
   const dockAlignmentSummary = document.getElementById("dock-alignment-summary");
@@ -76,6 +68,17 @@
   const btnSheaveUp = document.getElementById("btn-sheave-up");
   const btnSheaveDown = document.getElementById("btn-sheave-down");
   const btnDispatchTram = document.getElementById("btn-dispatch-tram");
+
+  // Marble Dock DOM
+  const marbleDock = document.getElementById("marble-dock");
+  const dockMarbleBadge = document.getElementById("dock-marble-badge");
+  const dockMarbleSpeed = document.getElementById("dock-marble-speed");
+  const dockMarbleSurface = document.getElementById("dock-marble-surface");
+  const btnMarbleLeft = document.getElementById("btn-marble-left");
+  const btnMarbleRight = document.getElementById("btn-marble-right");
+  const btnMarbleJump = document.getElementById("btn-marble-jump");
+  const btnMarbleReset = document.getElementById("btn-marble-reset");
+  const btnMarbleMode = document.getElementById("btn-marble-mode");
 
   // Screen Overlay DOM
   const screenOverlays = {
@@ -174,7 +177,7 @@
         };
 
   // ---------------------------------------------------------------------------
-  // 2. Web Audio Interface Synthesizer (Zero External Asset Dependencies)
+  // 2. Web Audio Interface Synthesizer
   // ---------------------------------------------------------------------------
   const AudioFX = (function createAudioFx() {
     let audioCtx = null;
@@ -247,6 +250,17 @@
         playTone(659.25, 0.12, "triangle", 0.12, 0.09);
         playTone(783.99, 0.14, "triangle", 0.13, 0.18);
         playTone(1046.5, 0.25, "sine", 0.14, 0.27);
+      } else if (kind === "marbleHop") {
+        playTone(880, 0.08, "sine", 0.08, 0);
+        playTone(1320, 0.06, "sine", 0.05, 0.04);
+      } else if (kind === "marbleLand") {
+        playTone(220, 0.06, "sine", 0.06, 0);
+      } else if (kind === "marbleFall") {
+        playTone(330, 0.15, "sawtooth", 0.07, 0);
+        playTone(180, 0.25, "sawtooth", 0.07, 0.1);
+      } else if (kind === "marbleReset") {
+        playTone(600, 0.06, "sine", 0.08, 0);
+        playTone(900, 0.08, "sine", 0.06, 0.05);
       }
     }
 
@@ -275,7 +289,7 @@
         globalScope.localStorage.setItem(key, JSON.stringify(value));
       }
     } catch (_err) {
-      // Ignore storage quota or sandboxed file:// restrictions gracefully
+      /* ignore */
     }
   }
 
@@ -370,14 +384,6 @@
     return pool;
   }
 
-  /**
-   * Builds a mutable runtime copy of a level blueprint including grounded
-   * towers, suspended platforms, narrow bridges, environmental props, and
-   * collision descriptors.
-   *
-   * @param {number} levelIndex
-   * @returns {object}
-   */
   function createLevelRuntime(levelIndex) {
     const blueprint = LEVEL_CATALOG[levelIndex] || LEVEL_CATALOG[0];
     const terrain = blueprint.terrainPoints.map((pt) => ({ ...pt }));
@@ -510,9 +516,6 @@
     return runtimeLevel;
   }
 
-  /**
-   * Creates the central gameState object for Phase 1, 2 & 3.
-   */
   function createInitialGameState() {
     const totalLevels = LEVEL_CATALOG.length;
     const settings = loadSavedSettings();
@@ -522,7 +525,7 @@
     const cloudCount = initialLevel ? initialLevel.environment.cloudCount : 4;
 
     return {
-      phase: "PHASE_3_ENVIRONMENT",
+      phase: "PHASE_4_MARBLE",
       screen: SCREENS.MAIN_MENU,
       returnScreen: SCREENS.MAIN_MENU,
       status: "MENU",
@@ -614,14 +617,8 @@
   const gameState = createInitialGameState();
 
   // ---------------------------------------------------------------------------
-  // 4. Collision Compatibility System (All Environment & Tramway Objects)
+  // 4. Collision Compatibility System
   // ---------------------------------------------------------------------------
-
-  /**
-   * Updates standardized collision geometry across all world objects in a level.
-   * Ensures terrain, stations, towers, sheave saddles, suspended platforms,
-   * narrow bridges, cables, boulders/beacons, and the tram cabin stay synced.
-   */
   function syncLevelColliders(level, tramState) {
     if (!level) {
       return;
@@ -895,7 +892,7 @@
   };
 
   // ---------------------------------------------------------------------------
-  // 5. Offscreen Multi-Layer Rendering Cache (Phase 3 Canvas Optimization)
+  // 5. Offscreen Multi-Layer Rendering Cache
   // ---------------------------------------------------------------------------
   const LayerCache = (function createLayerCache() {
     let farCanvas = null;
@@ -953,14 +950,12 @@
       const sx = gameState.viewport.scaleX || 1;
       const sy = gameState.viewport.scaleY || 1;
 
-      // Bake Layer 1: Sky + Sun/Moon + Distant Peaks + Snow Caps + Mid-Far Ridge
       farCtx.setTransform(sx, 0, 0, sy, 0, 0);
       farCtx.clearRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       paintSkyAndSun(farCtx, level);
       paintDistantPeaks(farCtx, level);
       paintMidFarRidge(farCtx, level);
 
-      // Bake Layer 2: Midground Pine Ridge + Mist + Foreground Terrain + Static Props
       midGroundCtx.setTransform(sx, 0, 0, sy, 0, 0);
       midGroundCtx.clearRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       paintMidgroundRidge(midGroundCtx, level);
@@ -991,7 +986,6 @@
   // ---------------------------------------------------------------------------
   // 6. Level Progression, Alignment & Screen Navigation State Machine
   // ---------------------------------------------------------------------------
-
   function isLevelUnlocked(levelIndex) {
     const entry = gameState.levelProgress[levelIndex];
     return Boolean(entry && entry.unlocked);
@@ -1116,6 +1110,7 @@
     syncScreenUi();
     syncDomHud();
     syncCalibrationDock();
+    syncMarbleDock();
   }
 
   function syncSceneryForLevel(level) {
@@ -1132,10 +1127,6 @@
     LayerCache.invalidate();
   }
 
-  /**
-   * Loads a level by zero-based index and resets level-specific state.
-   * Respects sequential level locking unless options.bypassLock is true.
-   */
   function loadLevel(levelIndex, options = {}) {
     if (levelIndex < 0 || levelIndex >= LEVEL_CATALOG.length) {
       return false;
@@ -1169,8 +1160,14 @@
       saveProgress();
     }
 
+    // Reset the marble to the new level's spawn
+    if (globalScope.RollingMarble && globalScope.RollingMarble.reset) {
+      globalScope.RollingMarble.reset();
+    }
+
     syncDomHud();
     syncCalibrationDock();
+    syncMarbleDock();
     return true;
   }
 
@@ -1296,7 +1293,6 @@
   // ---------------------------------------------------------------------------
   // 7. DOM UI Synchronization & Screen Renderers
   // ---------------------------------------------------------------------------
-
   function syncScreenUi() {
     Object.entries(screenOverlays).forEach(([screenName, el]) => {
       if (!el) {
@@ -1315,6 +1311,10 @@
 
     if (calibrationDock) {
       calibrationDock.classList.toggle("is-hidden", gameState.screen !== SCREENS.PLAYING);
+    }
+
+    if (bottomGameplayBar) {
+      bottomGameplayBar.classList.toggle("is-hidden", gameState.screen !== SCREENS.PLAYING);
     }
 
     if (gameState.screen === SCREENS.MAIN_MENU) {
@@ -1615,6 +1615,50 @@
     }
   }
 
+  function syncMarbleDock() {
+    const marble =
+      globalScope.RollingMarble && globalScope.RollingMarble.getSnapshot
+        ? globalScope.RollingMarble.getSnapshot()
+        : null;
+    if (!marble) {
+      return;
+    }
+
+    if (dockMarbleBadge) {
+      dockMarbleBadge.classList.toggle("is-aligned", marble.grounded);
+    }
+
+    if (dockMarbleSpeed) {
+      const speed = Math.round(marble.speed);
+      dockMarbleSpeed.textContent = marble.isDead
+        ? "Respawn…"
+        : `${speed} px/s`;
+    }
+
+    if (dockMarbleSurface) {
+      let label = "Airborne";
+      if (marble.isDead) {
+        label = "Fell off bridge";
+      } else if (marble.grounded) {
+        if (marble.surfaceKind === "terrain") label = "Terrain";
+        else if (marble.surfaceKind === "bridge") label = `Bridge ${marble.surfaceId || ""}`.trim();
+        else if (marble.surfaceKind === "platform") label = "Suspended Platform";
+        else if (marble.surfaceKind === "station") label = "Station Roof";
+        else label = "Surface";
+      }
+      dockMarbleSurface.textContent = label;
+      dockMarbleSurface.classList.toggle("is-aligned", marble.grounded && !marble.isDead);
+    }
+
+    if (btnMarbleMode) {
+      const drive = globalScope.RollingMarble && globalScope.RollingMarble.isDriveMode
+        ? globalScope.RollingMarble.isDriveMode()
+        : false;
+      btnMarbleMode.textContent = drive ? "Drive: ON" : "Drive";
+      btnMarbleMode.classList.toggle("is-toggled", drive);
+    }
+  }
+
   function syncDomHud() {
     const level = gameState.activeLevel;
     if (hudLevelCaption && level) {
@@ -1706,7 +1750,6 @@
   // ---------------------------------------------------------------------------
   // 8. Responsive Canvas Sizing & Coordinate Conversion
   // ---------------------------------------------------------------------------
-
   function resizeCanvas() {
     const rect = gameContainer.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
@@ -1808,7 +1851,6 @@
   // ---------------------------------------------------------------------------
   // 9. Keyboard, Mouse & Menu Event Listeners
   // ---------------------------------------------------------------------------
-
   function setupEventListeners() {
     canvas.addEventListener("mousemove", (event) => {
       const pos = clientToLogicalCoords(event.clientX, event.clientY);
@@ -1911,6 +1953,19 @@
       gameState.input.keys[event.code] = true;
       gameState.input.lastKeyPressed = event.key === " " ? "Space" : event.key;
 
+      // Route continuous marble drive keys
+      if (globalScope.RollingMarble && globalScope.RollingMarble.isDriveMode()) {
+        if (event.code === "KeyA" || event.code === "ArrowLeft") {
+          globalScope.RollingMarble.setInput("left", true);
+        } else if (event.code === "KeyD" || event.code === "ArrowRight") {
+          globalScope.RollingMarble.setInput("right", true);
+        } else if (event.code === "KeyS" || event.code === "ArrowDown") {
+          globalScope.RollingMarble.setInput("brake", true);
+        } else if (event.code === "KeyW" || event.code === "ArrowUp") {
+          globalScope.RollingMarble.setInput("hop", true);
+        }
+      }
+
       if (event.repeat) {
         return;
       }
@@ -1920,6 +1975,18 @@
 
     globalScope.addEventListener("keyup", (event) => {
       gameState.input.keys[event.code] = false;
+
+      if (globalScope.RollingMarble) {
+        if (event.code === "KeyA" || event.code === "ArrowLeft") {
+          globalScope.RollingMarble.setInput("left", false);
+        } else if (event.code === "KeyD" || event.code === "ArrowRight") {
+          globalScope.RollingMarble.setInput("right", false);
+        } else if (event.code === "KeyS" || event.code === "ArrowDown") {
+          globalScope.RollingMarble.setInput("brake", false);
+        } else if (event.code === "KeyW" || event.code === "ArrowUp") {
+          globalScope.RollingMarble.setInput("hop", false);
+        }
+      }
     });
 
     globalScope.addEventListener("blur", () => {
@@ -1927,6 +1994,12 @@
       gameState.input.mouse.isDown = false;
       gameState.input.drag.active = false;
       gameState.input.dockNudgeDir = 0;
+      if (globalScope.RollingMarble) {
+        globalScope.RollingMarble.setInput("left", false);
+        globalScope.RollingMarble.setInput("right", false);
+        globalScope.RollingMarble.setInput("hop", false);
+        globalScope.RollingMarble.setInput("brake", false);
+      }
     });
 
     levelPills.forEach((pill) => {
@@ -1967,6 +2040,30 @@
     bindHoldNudgeButton(btnSheaveUp, -1);
     bindHoldNudgeButton(btnSheaveDown, 1);
     bindInteractiveButtonEffects(btnDispatchTram, () => dispatchTram());
+
+    // Marble dock buttons
+    bindHoldMarbleButton(btnMarbleLeft, "left");
+    bindHoldMarbleButton(btnMarbleRight, "right");
+    bindInteractiveButtonEffects(btnMarbleJump, () => {
+      if (globalScope.RollingMarble) {
+        globalScope.RollingMarble.hopOnce();
+      }
+    });
+    bindInteractiveButtonEffects(btnMarbleReset, () => {
+      if (globalScope.RollingMarble) {
+        globalScope.RollingMarble.reset();
+        AudioFX.play("marbleReset");
+        showToast("Marble reset to spawn point", "success");
+      }
+    });
+    bindInteractiveButtonEffects(btnMarbleMode, () => {
+      if (globalScope.RollingMarble) {
+        const next = !globalScope.RollingMarble.isDriveMode();
+        globalScope.RollingMarble.setDriveMode(next);
+        syncMarbleDock();
+        showToast(next ? "Drive Mode ON — WASD rolls marble" : "Drive Mode OFF — WASD adjusts towers", "success");
+      }
+    });
 
     bindInteractiveButtonEffects(menuBtnPlay, () => startLevel(getContinueLevelIndex()));
     bindInteractiveButtonEffects(menuBtnLevels, () => navigateTo(SCREENS.LEVEL_SELECT));
@@ -2070,7 +2167,7 @@
       try {
         globalScope.close();
       } catch (_err) {
-        // Ignored when browser blocks script tab closure
+        /* ignored */
       }
       if (exitStatusNote) {
         exitStatusNote.textContent =
@@ -2106,6 +2203,30 @@
     button.addEventListener("pointerup", clearDir);
     button.addEventListener("pointerleave", clearDir);
     button.addEventListener("pointercancel", clearDir);
+    button.addEventListener("click", () => button.blur());
+  }
+
+  function bindHoldMarbleButton(button, action) {
+    if (!button) {
+      return;
+    }
+    button.addEventListener("mouseenter", () => AudioFX.play("hover"));
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      spawnClickRipple(button, event);
+      AudioFX.play("click");
+      if (globalScope.RollingMarble) {
+        globalScope.RollingMarble.setInput(action, true);
+      }
+    });
+    const clear = () => {
+      if (globalScope.RollingMarble) {
+        globalScope.RollingMarble.setInput(action, false);
+      }
+    };
+    button.addEventListener("pointerup", clear);
+    button.addEventListener("pointerleave", clear);
+    button.addEventListener("pointercancel", clear);
     button.addEventListener("click", () => button.blur());
   }
 
@@ -2147,6 +2268,37 @@
       return;
     }
 
+    // --- Marble direct controls (always available, regardless of drive mode) ---
+    if (code === "KeyJ") {
+      if (globalScope.RollingMarble) globalScope.RollingMarble.setInput("left", true);
+      return;
+    }
+    if (code === "KeyL") {
+      if (globalScope.RollingMarble) globalScope.RollingMarble.setInput("right", true);
+      return;
+    }
+    if (code === "KeyI") {
+      if (globalScope.RollingMarble) globalScope.RollingMarble.hopOnce();
+      return;
+    }
+    if (code === "KeyB") {
+      if (globalScope.RollingMarble) {
+        globalScope.RollingMarble.reset();
+        AudioFX.play("marbleReset");
+        showToast("Marble reset to spawn point", "success");
+      }
+      return;
+    }
+    if (code === "KeyM") {
+      if (globalScope.RollingMarble) {
+        const next = !globalScope.RollingMarble.isDriveMode();
+        globalScope.RollingMarble.setDriveMode(next);
+        syncMarbleDock();
+        showToast(next ? "Drive Mode ON — WASD rolls marble" : "Drive Mode OFF — WASD adjusts towers", "success");
+      }
+      return;
+    }
+
     if (code === "Enter" && !isFocusedControl) {
       dispatchTram();
       return;
@@ -2169,6 +2321,11 @@
         nextVal ? "Collision bounds overlay enabled" : "Collision bounds overlay hidden",
         "success"
       );
+      return;
+    }
+
+    // If drive mode is active, skip tower cycling to avoid conflicts
+    if (globalScope.RollingMarble && globalScope.RollingMarble.isDriveMode()) {
       return;
     }
 
@@ -2204,7 +2361,6 @@
   // ---------------------------------------------------------------------------
   // 10. Update Step (Framerate-Independent)
   // ---------------------------------------------------------------------------
-
   function getDisplayLevel() {
     if (gameState.screen === SCREENS.LEVEL_SELECT && gameState.previewLevel) {
       return gameState.previewLevel;
@@ -2375,25 +2531,43 @@
 
     gameState.levelTimerSeconds += dt;
 
-    const selectedTower = level.towers[gameState.selectedTowerIndex];
-    if (selectedTower) {
-      const keys = gameState.input.keys;
-      let moveY = gameState.input.dockNudgeDir || 0;
-      if (keys.ArrowUp || keys.KeyW) {
-        moveY -= 1;
+    // --- Tower adjustment (only when NOT in marble drive mode) ---
+    const inDriveMode = globalScope.RollingMarble && globalScope.RollingMarble.isDriveMode();
+    if (!inDriveMode) {
+      const selectedTower = level.towers[gameState.selectedTowerIndex];
+      if (selectedTower) {
+        const keys = gameState.input.keys;
+        let moveY = gameState.input.dockNudgeDir || 0;
+        if (keys.ArrowUp || keys.KeyW) {
+          moveY -= 1;
+        }
+        if (keys.ArrowDown || keys.KeyS) {
+          moveY += 1;
+        }
+        if (moveY !== 0) {
+          selectedTower.offsetY = clamp(
+            selectedTower.offsetY + clamp(moveY, -1, 1) * CONFIG.TOWER_ADJUST_SPEED * dt,
+            selectedTower.minOffsetY,
+            selectedTower.maxOffsetY
+          );
+          checkAlignmentStateChange(level);
+          syncCalibrationDock();
+        }
       }
-      if (keys.ArrowDown || keys.KeyS) {
-        moveY += 1;
+    }
+
+    // --- Marble physics ---
+    if (globalScope.RollingMarble && globalScope.RollingMarble.update) {
+      // Auto-hop from W/Up in drive mode if grounded
+      const mb = globalScope.RollingMarble.getSnapshot();
+      if (inDriveMode && mb.grounded) {
+        const keys = gameState.input.keys;
+        if (keys.KeyW || keys.ArrowUp) {
+          globalScope.RollingMarble.hopOnce();
+        }
       }
-      if (moveY !== 0) {
-        selectedTower.offsetY = clamp(
-          selectedTower.offsetY + clamp(moveY, -1, 1) * CONFIG.TOWER_ADJUST_SPEED * dt,
-          selectedTower.minOffsetY,
-          selectedTower.maxOffsetY
-        );
-        checkAlignmentStateChange(level);
-        syncCalibrationDock();
-      }
+      globalScope.RollingMarble.update(dt);
+      syncMarbleDock();
     }
 
     updateTramWorldPose(level);
@@ -2401,9 +2575,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 11. Multi-Layer Rendering Pipeline (Cached Static Layers + Dynamic Scene)
+  // 11. Multi-Layer Rendering Pipeline
   // ---------------------------------------------------------------------------
-
   function render() {
     ctx.setTransform(
       gameState.viewport.scaleX,
@@ -2424,7 +2597,6 @@
     const isGameplayView =
       gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED;
 
-    // Blit Layer 1 (Sky + Sun + Far Peaks + Mid-Far Ridge) -> Drifting Clouds -> Blit Layer 2 (Pine Ridge + Mist + Foreground Terrain)
     const cacheReady = LayerCache.ensureBaked(level);
     if (cacheReady) {
       ctx.drawImage(
@@ -2461,6 +2633,11 @@
     renderCablesAndCabin(level);
     renderWeatherParticles(level);
 
+    // Render the rolling marble on top of world geometry (gameplay only)
+    if (isGameplayView && globalScope.RollingMarble && globalScope.RollingMarble.render) {
+      globalScope.RollingMarble.render(ctx);
+    }
+
     if (isGameplayView && gameState.settings.showColliders) {
       renderColliderOverlay(level);
     }
@@ -2491,8 +2668,7 @@
     );
   }
 
-  // --- Cached Background Painters (run only when level or size changes) ---
-
+  // --- Cached Background Painters ---
   function paintSkyAndSun(c, level) {
     const env = level.environment;
     const skyGrad = c.createLinearGradient(0, 0, 0, CONFIG.LOGICAL_HEIGHT * 0.8);
@@ -2527,15 +2703,8 @@
   function paintDistantPeaks(c, level) {
     const env = level.environment;
     const peaks = env.farPeaks || [
-      { x: -40, y: 490 },
-      { x: 135, y: 245 },
-      { x: 295, y: 375 },
-      { x: 470, y: 205 },
-      { x: 645, y: 345 },
-      { x: 830, y: 185 },
-      { x: 1005, y: 325 },
-      { x: 1185, y: 155 },
-      { x: 1330, y: 310 }
+      { x: -40, y: 490 }, { x: 135, y: 245 }, { x: 295, y: 375 }, { x: 470, y: 205 },
+      { x: 645, y: 345 }, { x: 830, y: 185 }, { x: 1005, y: 325 }, { x: 1185, y: 155 }, { x: 1330, y: 310 }
     ];
 
     c.fillStyle = env.farPeakColor;
@@ -2546,7 +2715,6 @@
     c.closePath();
     c.fill();
 
-    // Subtle shaded western/eastern ridge facets for 3D alpine relief
     if (env.farPeakShadeColor) {
       c.fillStyle = env.farPeakShadeColor;
       for (let i = 1; i < peaks.length - 1; i += 2) {
@@ -2592,14 +2760,8 @@
   function paintMidgroundRidge(c, level) {
     const env = level.environment;
     const ridge = env.midRidge || [
-      { x: 0, y: 470 },
-      { x: 190, y: 405 },
-      { x: 375, y: 455 },
-      { x: 560, y: 365 },
-      { x: 760, y: 420 },
-      { x: 965, y: 315 },
-      { x: 1140, y: 270 },
-      { x: 1280, y: 245 }
+      { x: 0, y: 470 }, { x: 190, y: 405 }, { x: 375, y: 455 }, { x: 560, y: 365 },
+      { x: 760, y: 420 }, { x: 965, y: 315 }, { x: 1140, y: 270 }, { x: 1280, y: 245 }
     ];
 
     c.fillStyle = env.midRidgeColor;
@@ -2660,7 +2822,6 @@
     c.closePath();
     c.fill();
 
-    // Subtle diagonal geological cliff strata inside terrain slope
     if (env.rockAccentColor) {
       c.fillStyle = env.rockAccentColor;
       for (let i = 0; i < pts.length - 1; i += 1) {
@@ -2718,924 +2879,511 @@
         }
       } else if (prop.kind === "chalet") {
         const s = prop.scale || 1;
-        const cx = prop.x;
-        const cy = prop.y;
-        c.save();
-        c.translate(cx, cy);
-        c.scale(s, s);
-        c.fillStyle = "#33261d";
-        c.fillRect(-16, -20, 32, 20);
-        c.fillStyle = "#7c2d12";
+        c.fillStyle = prop.wallColor || "#8b5a2b";
+        c.fillRect(prop.x - 18 * s, prop.y - 24 * s, 36 * s, 24 * s);
+        c.fillStyle = prop.roofColor || "#c0392b";
         c.beginPath();
-        c.moveTo(-21, -18);
-        c.lineTo(0, -32);
-        c.lineTo(21, -18);
+        c.moveTo(prop.x - 24 * s, prop.y - 24 * s);
+        c.lineTo(prop.x, prop.y - 40 * s);
+        c.lineTo(prop.x + 24 * s, prop.y - 24 * s);
         c.closePath();
         c.fill();
-        c.fillStyle = "#fde68a";
-        c.fillRect(-9, -13, 6, 6);
-        c.fillRect(3, -13, 6, 6);
-        c.restore();
+        c.fillStyle = "#ffe08a";
+        c.fillRect(prop.x - 6 * s, prop.y - 18 * s, 10 * s, 10 * s);
       } else if (prop.kind === "boulder") {
         const r = prop.radius || 12;
-        c.save();
-        c.translate(prop.x, prop.y);
-        c.fillStyle = "#475569";
+        c.fillStyle = prop.color || "#5b6670";
         c.beginPath();
-        c.moveTo(-r, 2);
-        c.lineTo(-r * 0.72, -r * 0.9);
-        c.lineTo(r * 0.25, -r * 1.15);
-        c.lineTo(r * 0.95, -r * 0.45);
-        c.lineTo(r, 2);
-        c.closePath();
+        c.ellipse(prop.x, prop.y - r * 0.55, r, r * 0.7, 0, 0, Math.PI * 2);
         c.fill();
-        c.strokeStyle = "rgba(226, 232, 240, 0.28)";
-        c.lineWidth = 1.2;
+        c.strokeStyle = "rgba(20,30,40,0.45)";
+        c.lineWidth = 1;
         c.stroke();
-        c.restore();
+      } else if (prop.kind === "beacon") {
+        const h = prop.height || 26;
+        c.fillStyle = "#f59e0b";
+        c.fillRect(prop.x - 6, prop.y - h, 12, h);
+        c.fillStyle = "#ef4444";
+        c.beginPath();
+        c.arc(prop.x, prop.y - h - 4, 4, 0, Math.PI * 2);
+        c.fill();
       }
     });
   }
 
-  // --- Dynamic Per-Frame Scene Renderers ---
+  function renderDynamicSceneryProps(level) {
+    // Reserved for animated props (weather vanes, flags) in later phases.
+  }
 
   function renderDriftingClouds(c, level) {
-    const env = level.environment;
-    gameState.scenery.clouds.forEach((cloud) => {
+    const clouds = gameState.scenery.clouds;
+    const windDir = level.environment.windDirection || 1;
+    clouds.forEach((cloud) => {
       c.save();
-      c.translate(cloud.x, cloud.y);
-      c.scale(cloud.scale, cloud.scale);
       c.globalAlpha = cloud.alpha;
-
-      // Subtle underside shadow puff
-      if (env.cloudShadowTint) {
-        c.fillStyle = env.cloudShadowTint;
-        c.beginPath();
-        c.arc(2, 6, 24, 0, Math.PI * 2);
-        c.arc(28, 2, 29, 0, Math.PI * 2);
-        c.arc(58, 5, 22, 0, Math.PI * 2);
-        c.fill();
-      }
-
-      c.fillStyle = env.cloudTint;
+      const px = cloud.x;
+      const py = cloud.y;
+      const s = cloud.scale;
+      c.fillStyle = "rgba(255,255,255,0.85)";
       c.beginPath();
-      c.arc(0, 0, 26, 0, Math.PI * 2);
-      c.arc(28, -8, 32, 0, Math.PI * 2);
-      c.arc(62, -2, 24, 0, Math.PI * 2);
-      c.arc(-28, 4, 20, 0, Math.PI * 2);
-      c.arc(26, 10, 24, 0, Math.PI * 2);
+      c.ellipse(px, py, 42 * s, 16 * s, 0, 0, Math.PI * 2);
+      c.ellipse(px + 30 * s, py + 4 * s, 30 * s, 12 * s, 0, 0, Math.PI * 2);
+      c.ellipse(px - 28 * s, py + 6 * s, 26 * s, 11 * s, 0, 0, Math.PI * 2);
       c.fill();
       c.restore();
     });
   }
 
-  function renderDynamicSceneryProps(level) {
-    const pulse = (Math.sin(gameState.time.elapsed * 4.2) + 1) * 0.5;
-    (level.sceneryProps || []).forEach((prop) => {
-      if (prop.kind !== "beacon") {
-        return;
-      }
-      const h = prop.height || 26;
-      ctx.save();
-      ctx.strokeStyle = "#94a3b8";
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(prop.x, prop.y);
-      ctx.lineTo(prop.x, prop.y - h);
-      ctx.stroke();
-
-      ctx.fillStyle = "#475569";
-      ctx.fillRect(prop.x - 5, prop.y - 4, 10, 5);
-
-      ctx.fillStyle = `rgba(245, 158, 11, ${(0.45 + pulse * 0.55).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(prop.x, prop.y - h - 2, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    });
-  }
-
   function renderBridges(level) {
     (level.bridges || []).forEach((bridge) => {
-      const x1 = bridge.x1;
-      const x2 = bridge.x2;
-      const y1 = bridge.y1;
-      const y2 = bridge.y2;
-      const sag = bridge.sag || 12;
-      const swayY = bridge.swayY || 0;
-      const postH = bridge.postHeight || 19;
-      const ctrlX = (x1 + x2) * 0.5;
-      const ctrlY = (y1 + y2) * 0.5 + sag + swayY;
+      const y1 = bridge.y1 + bridge.swayY;
+      const y2 = bridge.y2 + bridge.swayY;
+      const sag = bridge.sag || 0;
+      const midX = (bridge.x1 + bridge.x2) * 0.5;
+      const midY = (y1 + y2) * 0.5 + sag;
 
-      ctx.save();
-
-      // Anchor stone abutments & steel support posts at both ends
-      [
-        { x: x1, y: y1, groundY: bridge.groundY1 },
-        { x: x2, y: y2, groundY: bridge.groundY2 }
-      ].forEach((end) => {
-        if (end.groundY > end.y) {
-          ctx.fillStyle = "#334155";
-          ctx.fillRect(end.x - 6, end.y, 12, end.groundY - end.y + 4);
-        }
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(end.x, end.y + 2);
-        ctx.lineTo(end.x, end.y - postH);
-        ctx.stroke();
-      });
-
-      // Upper suspension handrail cable
-      ctx.strokeStyle = bridge.cableColor || "#cbd5e1";
-      ctx.lineWidth = 1.6;
+      // Cable rails
+      ctx.strokeStyle = bridge.railColor || "#94a3b8";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(x1, y1 - postH);
-      ctx.quadraticCurveTo(ctrlX, ctrlY - postH * 0.72, x2, y2 - postH);
+      ctx.moveTo(bridge.x1, y1 - 18);
+      ctx.quadraticCurveTo(midX, midY - 18, bridge.x2, y2 - 18);
+      ctx.moveTo(bridge.x1, y1 - 10);
+      ctx.quadraticCurveTo(midX, midY - 10, bridge.x2, y2 - 10);
       ctx.stroke();
 
-      // Lower deck carrier cable
-      ctx.strokeStyle = "#1e293b";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
-      ctx.stroke();
-
-      // Vertical suspender ropes and individual narrow bridge planks
-      const plankCount = bridge.plankCount || 14;
-      const deckColor = bridge.deckColor || "#92623a";
-      for (let i = 0; i <= plankCount; i += 1) {
-        const t = i / plankCount;
-        const px = x1 + (x2 - x1) * t;
-        const deckY = getBridgeYAt(bridge, px, swayY);
-        const railCtrl = ctrlY - postH * 0.72;
-        const inv = 1 - t;
-        const railY =
-          inv * inv * (y1 - postH) +
-          2 * inv * t * railCtrl +
-          t * t * (y2 - postH);
-
-        if (i % 2 === 0) {
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.65)";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(px, railY);
-          ctx.lineTo(px, deckY);
-          ctx.stroke();
-        }
-
-        if (i < plankCount) {
-          ctx.fillStyle = deckColor;
-          ctx.fillRect(px - 4, deckY - 2, 8, 4.5);
-          ctx.strokeStyle = "rgba(15, 23, 42, 0.5)";
-          ctx.lineWidth = 0.8;
-          ctx.strokeRect(px - 4, deckY - 2, 8, 4.5);
-        }
+      // Planks
+      const steps = Math.max(6, Math.floor((bridge.x2 - bridge.x1) / 14));
+      ctx.fillStyle = bridge.plankColor || "#8b5e34";
+      for (let i = 0; i <= steps; i += 1) {
+        const t = i / steps;
+        const px = bridge.x1 + (bridge.x2 - bridge.x1) * t;
+        const py = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * midY + t * t * y2;
+        ctx.fillRect(px - 5, py - 2, 10, 4);
       }
 
-      ctx.restore();
+      // Vertical hangers
+      ctx.strokeStyle = "rgba(148,163,184,0.6)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= steps; i += 2) {
+        const t = i / steps;
+        const px = bridge.x1 + (bridge.x2 - bridge.x1) * t;
+        const py = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * midY + t * t * y2;
+        const railY = (1 - t) * (1 - t) * (y1 - 18) + 2 * (1 - t) * t * (midY - 18) + t * t * (y2 - 18);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px, railY);
+        ctx.stroke();
+      }
     });
   }
 
   function renderPlatforms(level) {
-    const pulse = (Math.sin(gameState.time.elapsed * 3.4) + 1) * 0.5;
     (level.platforms || []).forEach((plat) => {
-      const px = plat.currentX;
-      const py = plat.currentY;
-      const halfW = plat.width * 0.5;
-      const leftX = px - halfW;
-      const rightX = px + halfW;
-
-      ctx.save();
-
-      // Structural support: cliffside truss struts, tower bracket, or overhead suspension cables
-      if (plat.anchorMode === "cliff") {
-        const ax = plat.anchorX || rightX + 35;
-        const ay = plat.resolvedAnchorY || py + 8;
-        ctx.strokeStyle = "#64748b";
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(px < ax ? rightX - 6 : leftX + 6, py + 4);
-        ctx.moveTo(ax, ay + 16);
-        ctx.lineTo(px, py + plat.height);
-        ctx.stroke();
-      } else if (plat.anchorMode === "tower") {
-        ctx.strokeStyle = "#94a3b8";
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(px - 16, py + plat.height + 16);
-        ctx.lineTo(leftX + 10, py + plat.height);
-        ctx.moveTo(px + 16, py + plat.height + 16);
-        ctx.lineTo(rightX - 10, py + plat.height);
-        ctx.stroke();
-      } else {
-        const anchorY = plat.anchorY || py - 70;
-        ctx.strokeStyle = "#94a3b8";
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(leftX + 10, anchorY);
-        ctx.lineTo(leftX + 10, py);
-        ctx.moveTo(rightX - 10, anchorY);
-        ctx.lineTo(rightX - 10, py);
-        ctx.stroke();
-      }
-
-      // Safety guardrail stanchions & top rail
-      ctx.strokeStyle = "#cbd5e1";
+      const x = plat.currentX - plat.width * 0.5;
+      const y = plat.currentY;
+      ctx.fillStyle = plat.color || "rgba(40,60,80,0.85)";
+      ctx.fillRect(x, y, plat.width, plat.height);
+      ctx.strokeStyle = "rgba(148,163,184,0.8)";
       ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(leftX + 4, py);
-      ctx.lineTo(leftX + 4, py - 14);
-      ctx.lineTo(rightX - 4, py - 14);
-      ctx.lineTo(rightX - 4, py);
-      ctx.moveTo(px, py);
-      ctx.lineTo(px, py - 14);
-      ctx.stroke();
-
-      // Main platform steel deck beam
-      ctx.fillStyle = "#1e293b";
-      ctx.fillRect(leftX, py, plat.width, plat.height);
-      ctx.strokeStyle = "#94a3b8";
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(leftX, py, plat.width, plat.height);
-
-      // High-visibility safety amber trim stripe
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillRect(leftX + 2, py + 2, plat.width - 4, 3);
-
-      // Corner safety marker LED
-      ctx.fillStyle = `rgba(56, 189, 248, ${(0.5 + pulse * 0.5).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(leftX + 4, py - 15, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
+      ctx.strokeRect(x, y, plat.width, plat.height);
     });
-  }
-
-  function renderWeatherParticles(level) {
-    const env = level.environment;
-    const count = gameState.scenery.activeWeatherCount;
-    if (count <= 0) {
-      return;
-    }
-
-    const pool = gameState.scenery.weatherPool;
-    const isStorm = env.weatherType === "storm";
-    const isMist = env.weatherType === "mist";
-    const windDir = env.windDirection || 1;
-
-    ctx.save();
-    ctx.fillStyle = env.particleColor || "rgba(255, 255, 255, 0.55)";
-    ctx.strokeStyle = env.particleColor || "rgba(235, 246, 255, 0.72)";
-
-    for (let i = 0; i < count; i += 1) {
-      const p = pool[i];
-      ctx.globalAlpha = p.alpha;
-      if (isStorm) {
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - windDir * 9, p.y + 8);
-        ctx.stroke();
-      } else if (isMist) {
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y, p.size * 6.5, p.size * 1.4, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
   }
 
   function renderTramwayStations(level) {
-    drawStation(level.stations.base, false);
-    drawStation(level.stations.summit, true);
-  }
-
-  function drawStation(station, isSummit) {
-    const leftX = station.x - station.width * 0.5;
-    const topY = station.groundY - station.height;
-
-    ctx.save();
-
-    ctx.fillStyle = "#3b4754";
-    ctx.fillRect(leftX - 8, station.groundY - 12, station.width + 16, 18);
-    ctx.strokeStyle = "#64748b";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(leftX - 8, station.groundY - 12, station.width + 16, 18);
-
-    ctx.fillStyle = "#1f2d3d";
-    ctx.fillRect(leftX, topY, station.width, station.height - 10);
-    ctx.strokeStyle = "#7c94ad";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(leftX, topY, station.width, station.height - 10);
-
-    ctx.fillStyle = "#b45309";
-    ctx.beginPath();
-    ctx.moveTo(leftX - 6, topY);
-    ctx.lineTo(leftX + station.width * 0.5, topY - 14);
-    ctx.lineTo(leftX + station.width + 6, topY);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = "#fde68a";
-    const winStartX = isSummit ? leftX + 34 : leftX + 14;
-    for (let i = 0; i < 3; i += 1) {
-      ctx.fillRect(winStartX + i * 20, topY + 12, 12, 12);
-    }
-
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(station.x, topY + 14);
-    ctx.lineTo(station.bullwheelX, station.bullwheelY);
-    ctx.stroke();
-
-    drawSpokedWheel(
-      station.bullwheelX,
-      station.bullwheelY,
-      station.bullwheelRadius,
-      gameState.scenery.wheelAngle * (isSummit ? 1 : -1),
-      "#cbd5e1",
-      "#f59e0b"
-    );
-
-    ctx.fillStyle = "rgba(226, 232, 240, 0.85)";
-    ctx.font = "700 10px Consolas, monospace";
-    ctx.textAlign = "center";
-    ctx.fillText(station.label, station.x, station.groundY + 19);
-
-    ctx.restore();
-  }
-
-  function drawSpokedWheel(cx, cy, radius, angle, rimColor, hubColor) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
-
-    ctx.fillStyle = "#0f172a";
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = rimColor;
-    ctx.lineWidth = radius > 10 ? 3 : 2;
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 4; i += 1) {
-      const theta = (i * Math.PI) / 4;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(theta) * -radius, Math.sin(theta) * -radius);
-      ctx.lineTo(Math.cos(theta) * radius, Math.sin(theta) * radius);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = hubColor;
-    ctx.beginPath();
-    ctx.arc(0, 0, Math.max(2.5, radius * 0.25), 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  function renderSupportTowers(level, showCalibrationGuides) {
-    level.towers.forEach((tower, idx) => {
-      const isSelected = showCalibrationGuides && idx === gameState.selectedTowerIndex;
-      const isHovered = showCalibrationGuides && idx === gameState.ui.hoveredTowerIndex;
-      const aligned = isTowerAligned(tower);
-      const saddleY = tower.baseTopY + tower.offsetY;
-      const targetSaddleY = tower.baseTopY + tower.targetOffsetY;
-
+    const drawStation = (station, isBase) => {
+      const x = station.x - station.width * 0.5;
+      const y = station.groundY - station.height;
+      ctx.fillStyle = "#2c3e50";
+      ctx.fillRect(x, y, station.width, station.height);
+      ctx.fillStyle = "#1a252f";
+      ctx.fillRect(x - 4, y - 8, station.width + 8, 8);
+      // Bullwheel
       ctx.save();
-
-      ctx.fillStyle = "#475569";
-      ctx.fillRect(tower.x - 24, tower.groundY - 6, 14, 12);
-      ctx.fillRect(tower.x + 10, tower.groundY - 6, 14, 12);
-
-      ctx.strokeStyle = isSelected ? "#e2e8f0" : "#94a3b8";
+      ctx.translate(station.bullwheelX, station.bullwheelY);
+      ctx.rotate(gameState.scenery.wheelAngle * (isBase ? 1 : -1));
+      ctx.strokeStyle = "#f59e0b";
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(tower.x - 17, tower.groundY - 4);
-      ctx.lineTo(tower.x - 7, tower.baseTopY);
-      ctx.moveTo(tower.x + 17, tower.groundY - 4);
-      ctx.lineTo(tower.x + 7, tower.baseTopY);
+      ctx.arc(0, 0, station.bullwheelRadius, 0, Math.PI * 2);
       ctx.stroke();
-
-      const segments = Math.max(3, Math.floor(tower.height / 36));
-      ctx.lineWidth = 1.4;
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
-      for (let s = 0; s < segments; s += 1) {
-        const t1 = s / segments;
-        const t2 = (s + 1) / segments;
-        const y1 = lerp(tower.groundY - 6, tower.baseTopY + 4, t1);
-        const y2 = lerp(tower.groundY - 6, tower.baseTopY + 4, t2);
-        const hw1 = lerp(16, 7, t1);
-        const hw2 = lerp(16, 7, t2);
-
-        ctx.beginPath();
-        ctx.moveTo(tower.x - hw1, y1);
-        ctx.lineTo(tower.x + hw2, y2);
-        ctx.moveTo(tower.x + hw1, y1);
-        ctx.lineTo(tower.x - hw2, y2);
-        ctx.stroke();
-      }
-
-      if (showCalibrationGuides) {
-        const bandTop = targetSaddleY - tower.toleranceY;
-        const bandHeight = tower.toleranceY * 2;
-        ctx.fillStyle = aligned
-          ? "rgba(16, 185, 129, 0.22)"
-          : "rgba(56, 189, 248, 0.14)";
-        ctx.fillRect(tower.x - 32, bandTop, 64, bandHeight);
-
-        ctx.strokeStyle = aligned
-          ? "rgba(52, 211, 153, 0.9)"
-          : "rgba(56, 189, 248, 0.75)";
-        ctx.lineWidth = 1.4;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.moveTo(tower.x - 36, targetSaddleY);
-        ctx.lineTo(tower.x + 36, targetSaddleY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.moveTo(tower.x, tower.baseTopY + 18);
-      ctx.lineTo(tower.x, saddleY);
+      ctx.moveTo(-station.bullwheelRadius, 0);
+      ctx.lineTo(station.bullwheelRadius, 0);
+      ctx.moveTo(0, -station.bullwheelRadius);
+      ctx.lineTo(0, station.bullwheelRadius);
+      ctx.stroke();
+      ctx.restore();
+      // Windows
+      ctx.fillStyle = "#7dd3fc";
+      for (let i = 0; i < 3; i += 1) {
+        ctx.fillRect(x + 10 + i * 20, y + 14, 12, 10);
+      }
+    };
+    drawStation(level.stations.base, true);
+    drawStation(level.stations.summit, false);
+  }
+
+  function renderSupportTowers(level, isGameplay) {
+    level.towers.forEach((tower, idx) => {
+      const saddleY = tower.baseTopY + tower.offsetY;
+
+      // Legs
+      ctx.strokeStyle = "#b45309";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(tower.x - 14, tower.groundY);
+      ctx.lineTo(tower.x - 6, saddleY);
+      ctx.moveTo(tower.x + 14, tower.groundY);
+      ctx.lineTo(tower.x + 6, saddleY);
       ctx.stroke();
 
-      ctx.fillStyle = "#334155";
-      ctx.fillRect(tower.x - 18, tower.baseTopY - 3, 36, 5);
-
-      const beamSpan = (tower.sheaveCount - 1) * (tower.sheaveRadius * 2.15);
-      const beamWidth = Math.max(34, beamSpan + 18);
-      ctx.fillStyle =
-        showCalibrationGuides && aligned
-          ? "#10b981"
-          : isSelected
-            ? "#f59e0b"
-            : "#64748b";
-      ctx.fillRect(tower.x - beamWidth * 0.5, saddleY - 3, beamWidth, 6);
-
-      const startX = tower.x - beamSpan * 0.5;
-      for (let w = 0; w < tower.sheaveCount; w += 1) {
-        const sx =
-          tower.sheaveCount === 1
-            ? tower.x
-            : startX + w * (beamSpan / (tower.sheaveCount - 1));
-        drawSpokedWheel(
-          sx,
-          saddleY - tower.sheaveRadius,
-          tower.sheaveRadius,
-          gameState.scenery.wheelAngle * 1.8,
-          isSelected ? "#fde68a" : "#cbd5e1",
-          showCalibrationGuides && aligned ? "#10b981" : "#38bdf8"
-        );
+      // Cross braces
+      ctx.strokeStyle = "#92400e";
+      ctx.lineWidth = 2;
+      for (let i = 1; i <= 3; i += 1) {
+        const t = i / 4;
+        const yL = tower.groundY + (saddleY - tower.groundY) * t;
+        const halfW = 14 - (14 - 6) * t;
+        ctx.beginPath();
+        ctx.moveTo(tower.x - halfW, yL);
+        ctx.lineTo(tower.x + halfW, yL);
+        ctx.stroke();
       }
 
-      if (isSelected || isHovered) {
-        ctx.strokeStyle = isSelected
-          ? aligned
-            ? "rgba(52, 211, 153, 0.95)"
-            : "rgba(245, 158, 11, 0.9)"
-          : "rgba(56, 189, 248, 0.85)";
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([4, 3]);
+      // Sheave battery
+      const count = tower.sheaveCount;
+      const radius = tower.sheaveRadius;
+      const spacing = radius * 2.15;
+      const startX = tower.x - ((count - 1) * spacing) * 0.5;
+
+      // Beam
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(tower.x - (count * spacing) * 0.5, saddleY - 4, count * spacing, 8);
+
+      // Sheaves
+      for (let i = 0; i < count; i += 1) {
+        const sx = startX + i * spacing;
+        ctx.save();
+        ctx.translate(sx, saddleY - radius - 2);
+        ctx.rotate(gameState.scenery.wheelAngle);
+        ctx.fillStyle = "#64748b";
         ctx.beginPath();
-        ctx.arc(tower.x, saddleY - tower.sheaveRadius, 28, 0, Math.PI * 2);
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * 0.55, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Target guide line + tolerance band (gameplay only)
+      if (isGameplay) {
+        const targetY = tower.baseTopY + tower.targetOffsetY - radius - 2;
+        const aligned = isTowerAligned(tower);
+        const bandColor = aligned ? "rgba(16,185,129,0.22)" : "rgba(245,158,11,0.14)";
+        const lineColor = aligned ? "#10b981" : "#f59e0b";
+
+        ctx.fillStyle = bandColor;
+        ctx.fillRect(tower.x - 40, targetY - tower.toleranceY, 80, tower.toleranceY * 2);
+
+        ctx.strokeStyle = lineColor;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(tower.x - 50, targetY);
+        ctx.lineTo(tower.x + 50, targetY);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        if (idx === gameState.selectedTowerIndex) {
+          ctx.strokeStyle = "#f59e0b";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(tower.x, saddleY - radius, 32, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (idx === gameState.ui.hoveredTowerIndex) {
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(tower.x, saddleY - radius, 30, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
-
-      ctx.fillStyle =
-        showCalibrationGuides && aligned
-          ? "#6ee7b7"
-          : isSelected
-            ? "#fbbf24"
-            : "#cbd5e1";
-      ctx.font = "700 11px Consolas, monospace";
-      ctx.textAlign = "center";
-      ctx.fillText(tower.id, tower.x, saddleY - tower.sheaveRadius * 2 - 14);
-
-      ctx.restore();
     });
   }
 
-  function getCableAnchors(level) {
-    const anchors = [
-      {
-        x: level.stations.base.bullwheelX,
-        y: level.stations.base.bullwheelY - level.stations.base.bullwheelRadius
-      }
-    ];
+  function renderCablesAndCabin(level) {
+    const anchors = getCableAnchors(level);
+    const spans = buildCableSpans(anchors, level.cable.sagFactor);
 
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 2;
+    spans.forEach((span) => {
+      ctx.beginPath();
+      ctx.moveTo(span.p0.x, span.p0.y);
+      ctx.quadraticCurveTo(span.ctrl.x, span.ctrl.y, span.p2.x, span.p2.y);
+      ctx.stroke();
+    });
+
+    // Cabin
+    const tx = gameState.tram.worldX;
+    const ty = gameState.tram.worldY;
+    if (tx > 0) {
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(gameState.tram.swayAngle);
+      // Hanger
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, 10);
+      ctx.stroke();
+      // Cabin body
+      ctx.fillStyle = "#dc2626";
+      ctx.fillRect(-18, 10, 36, 30);
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-18, 10, 36, 6);
+      // Windows
+      ctx.fillStyle = "#7dd3fc";
+      ctx.fillRect(-12, 20, 10, 10);
+      ctx.fillRect(2, 20, 10, 10);
+      ctx.restore();
+    }
+  }
+
+  function renderWeatherParticles(level) {
+    const count = gameState.scenery.activeWeatherCount;
+    if (count <= 0 || gameState.settings.reducedMotion) {
+      return;
+    }
+    const pool = gameState.scenery.weatherPool;
+    const isStorm = level.environment.weatherType === "storm";
+    ctx.fillStyle = isStorm ? "rgba(200,225,255,0.7)" : "rgba(255,255,255,0.85)";
+    for (let i = 0; i < count; i += 1) {
+      const p = pool[i];
+      ctx.globalAlpha = p.alpha;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function renderColliderOverlay(level) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(56,189,248,0.85)";
+    ctx.lineWidth = 1;
+    const colliders = CollisionSystem.getWorldColliders(level);
+    colliders.forEach((c) => {
+      if (c.shape === "circle") {
+        ctx.beginPath();
+        ctx.arc(c.cx, c.cy, c.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (typeof c.x === "number") {
+        ctx.strokeRect(c.x, c.y, c.width, c.height);
+      }
+    });
+    ctx.restore();
+  }
+
+  function renderInteractiveOverlay() {
+    const mouse = gameState.input.mouse;
+    if (!mouse.isInside || !gameState.settings.showCrosshair) {
+      return;
+    }
+    ctx.save();
+    ctx.strokeStyle = "rgba(56,189,248,0.6)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(mouse.x - 8, mouse.y);
+    ctx.lineTo(mouse.x + 8, mouse.y);
+    ctx.moveTo(mouse.x, mouse.y - 8);
+    ctx.lineTo(mouse.x, mouse.y + 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderTelemetryCard(level) {
+    const x = 16;
+    const y = 16;
+    const w = 210;
+    const h = 110;
+    ctx.save();
+    ctx.fillStyle = "rgba(15,30,48,0.82)";
+    ctx.strokeStyle = "rgba(56,189,248,0.4)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "600 12px 'Segoe UI', sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`FPS: ${gameState.time.fps.toFixed(0)}`, x + 12, y + 22);
+    ctx.fillText(`Tension: ${level.cable.currentTensionKN.toFixed(1)} kN`, x + 12, y + 40);
+    ctx.fillText(`Pointer: ${gameState.input.mouse.x.toFixed(0)}, ${gameState.input.mouse.y.toFixed(0)}`, x + 12, y + 58);
+
+    const marble = globalScope.RollingMarble ? globalScope.RollingMarble.getSnapshot() : null;
+    if (marble) {
+      ctx.fillText(`Marble v: ${marble.speed.toFixed(0)} px/s`, x + 12, y + 76);
+      ctx.fillText(`Surface: ${marble.surfaceKind || "air"}`, x + 12, y + 94);
+    }
+    ctx.restore();
+  }
+
+  function renderPausedBanner() {
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 36px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("PAUSED", CONFIG.LOGICAL_WIDTH / 2, CONFIG.LOGICAL_HEIGHT / 2);
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 12. Cable Geometry Helpers
+  // ---------------------------------------------------------------------------
+  function getCableAnchors(level) {
+    const anchors = [];
+    anchors.push({
+      x: level.stations.base.bullwheelX,
+      y: level.stations.base.bullwheelY
+    });
     level.towers.forEach((tower) => {
-      const saddleY = tower.baseTopY + tower.offsetY;
       anchors.push({
         x: tower.x,
-        y: saddleY - tower.sheaveRadius * 2
+        y: tower.baseTopY + tower.offsetY - tower.sheaveRadius
       });
     });
-
     anchors.push({
       x: level.stations.summit.bullwheelX,
-      y: level.stations.summit.bullwheelY - level.stations.summit.bullwheelRadius
+      y: level.stations.summit.bullwheelY
     });
-
     return anchors;
   }
 
-  function buildCableSpans(anchors, sag) {
+  function buildCableSpans(anchors, sagFactor) {
     const spans = [];
     for (let i = 0; i < anchors.length - 1; i += 1) {
       const p0 = anchors[i];
       const p2 = anchors[i + 1];
+      const midX = (p0.x + p2.x) * 0.5;
+      const midY = (p0.y + p2.y) * 0.5 + (sagFactor || 0.12) * Math.abs(p2.x - p0.x) * 0.5;
       spans.push({
         p0,
-        ctrl: {
-          x: (p0.x + p2.x) * 0.5,
-          y: (p0.y + p2.y) * 0.5 + sag
-        },
-        p2
+        p2,
+        ctrl: { x: midX, y: midY }
       });
     }
     return spans;
-  }
-
-  function evalQuadraticPoint(p0, ctrl, p2, t) {
-    const inv = 1 - t;
-    const x = inv * inv * p0.x + 2 * inv * t * ctrl.x + t * t * p2.x;
-    const y = inv * inv * p0.y + 2 * inv * t * ctrl.y + t * t * p2.y;
-    const dx = 2 * inv * (ctrl.x - p0.x) + 2 * t * (p2.x - ctrl.x);
-    const dy = 2 * inv * (ctrl.y - p0.y) + 2 * t * (p2.y - ctrl.y);
-    return { x, y, angle: Math.atan2(dy, dx) };
   }
 
   function evalCablePathPoint(spans, totalProgress) {
     if (spans.length === 0) {
       return { x: 0, y: 0, angle: 0 };
     }
-    const clamped = clamp(totalProgress, 0, 0.999999);
-    const scaled = clamped * spans.length;
-    const spanIndex = Math.min(spans.length - 1, Math.floor(scaled));
-    const localT = scaled - spanIndex;
-    const span = spans[spanIndex];
-    return evalQuadraticPoint(span.p0, span.ctrl, span.p2, localT);
-  }
-
-  function renderCablesAndCabin(level) {
-    const spans = updateTramWorldPose(level);
-
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    spans.forEach((span, idx) => {
-      const returnOffset = 18;
-      if (idx === 0) {
-        ctx.moveTo(span.p0.x, span.p0.y + returnOffset);
-      }
-      ctx.quadraticCurveTo(
-        span.ctrl.x,
-        span.ctrl.y + returnOffset,
-        span.p2.x,
-        span.p2.y + returnOffset
-      );
-    });
-    ctx.stroke();
-
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    spans.forEach((span, idx) => {
-      if (idx === 0) {
-        ctx.moveTo(span.p0.x, span.p0.y);
-      }
-      ctx.quadraticCurveTo(span.ctrl.x, span.ctrl.y, span.p2.x, span.p2.y);
-    });
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(203, 213, 225, 0.55)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    spans.forEach((span, idx) => {
-      if (idx === 0) {
-        ctx.moveTo(span.p0.x, span.p0.y - 1);
-      }
-      ctx.quadraticCurveTo(
-        span.ctrl.x,
-        span.ctrl.y - 1,
-        span.p2.x,
-        span.p2.y - 1
-      );
-    });
-    ctx.stroke();
-
-    if (spans.length > 0) {
-      drawTramCabin(
-        gameState.tram.worldX,
-        gameState.tram.worldY,
-        gameState.tram.cableAngle
-      );
-    }
-  }
-
-  function drawTramCabin(cableX, cableY, cableAngle) {
-    ctx.save();
-    ctx.translate(cableX, cableY);
-
-    ctx.save();
-    ctx.rotate(cableAngle);
-    ctx.fillStyle = "#334155";
-    ctx.fillRect(-14, -6, 28, 6);
-    ctx.fillStyle = "#f59e0b";
-    ctx.beginPath();
-    ctx.arc(-8, -3, 3, 0, Math.PI * 2);
-    ctx.arc(8, -3, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.rotate(gameState.tram.swayAngle);
-
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, 22);
-    ctx.stroke();
-
-    ctx.fillStyle = "#e2e8f0";
-    drawRoundedRect(ctx, -22, 22, 44, 10, 4);
-    ctx.fill();
-
-    ctx.fillStyle = "#dc2626";
-    drawRoundedRect(ctx, -24, 30, 48, 28, 6);
-    ctx.fill();
-
-    ctx.fillStyle = "#991b1b";
-    ctx.fillRect(-24, 48, 48, 5);
-
-    ctx.fillStyle = "#bae6fd";
-    drawRoundedRect(ctx, -18, 34, 10, 11, 2);
-    ctx.fill();
-    drawRoundedRect(ctx, -5, 34, 10, 11, 2);
-    ctx.fill();
-    drawRoundedRect(ctx, 8, 34, 10, 11, 2);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  /**
-   * Optional developer/educational overlay visualizing standardized collision
-   * bounds across platforms, bridges, towers, sheaves, stations, and tram.
-   */
-  function renderColliderOverlay(level) {
-    const colliders = CollisionSystem.getWorldColliders(level);
-    ctx.save();
-    ctx.lineWidth = 1.25;
-    ctx.font = "600 9px Consolas, monospace";
-    ctx.textAlign = "left";
-
-    colliders.forEach((box) => {
-      const color =
-        box.kind === "suspended-platform" || box.kind === "narrow-bridge"
-          ? "rgba(52, 211, 153, 0.85)"
-          : box.kind === "sheave-saddle" || box.kind === "tram"
-            ? "rgba(251, 191, 36, 0.88)"
-            : "rgba(56, 189, 248, 0.72)";
-      ctx.strokeStyle = color;
-      ctx.strokeRect(box.x, box.y, box.width, box.height);
-      ctx.fillStyle = color;
-      ctx.fillText(box.id, box.x + 2, box.y - 3);
-    });
-
-    ctx.restore();
-  }
-
-  function renderInteractiveOverlay() {
-    const mouse = gameState.input.mouse;
-
-    if (mouse.clickPulse > 0 && mouse.lastClick) {
-      const radius = (1 - mouse.clickPulse) * 34 + 6;
-      ctx.save();
-      ctx.strokeStyle = `rgba(56, 189, 248, ${mouse.clickPulse.toFixed(2)})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(mouse.lastClick.x, mouse.lastClick.y, radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    if (mouse.isInside && gameState.settings.showCrosshair) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
-      ctx.lineWidth = 1.2;
-
-      ctx.beginPath();
-      ctx.moveTo(mouse.x - 10, mouse.y);
-      ctx.lineTo(mouse.x - 3, mouse.y);
-      ctx.moveTo(mouse.x + 3, mouse.y);
-      ctx.lineTo(mouse.x + 10, mouse.y);
-      ctx.moveTo(mouse.x, mouse.y - 10);
-      ctx.lineTo(mouse.x, mouse.y - 3);
-      ctx.moveTo(mouse.x, mouse.y + 3);
-      ctx.lineTo(mouse.x, mouse.y + 10);
-      ctx.stroke();
-
-      const coordText = `${Math.round(mouse.x)}, ${Math.round(mouse.y)}`;
-      const labelX =
-        mouse.x > CONFIG.LOGICAL_WIDTH - 92 ? mouse.x - 74 : mouse.x + 12;
-      const labelY = mouse.y < 84 ? mouse.y + 18 : mouse.y - 8;
-
-      ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
-      drawRoundedRect(ctx, labelX - 4, labelY - 12, 66, 16, 4);
-      ctx.fill();
-
-      ctx.fillStyle = "#bae6fd";
-      ctx.font = "600 10px Consolas, monospace";
-      ctx.textAlign = "left";
-      ctx.fillText(coordText, labelX, labelY);
-      ctx.restore();
-    }
-  }
-
-  function renderTelemetryCard(level) {
-    const cardW = 384;
-    const cardH = 154;
-    const cardX = CONFIG.LOGICAL_WIDTH - cardW - 14;
-    const cardY = CONFIG.LOGICAL_HEIGHT - cardH - 14;
-
-    const selectedTower = level.towers[gameState.selectedTowerIndex];
-    const mouse = gameState.input.mouse;
-    const offsetStr = selectedTower
-      ? `${selectedTower.id} (${selectedTower.offsetY >= 0 ? "+" : ""}${selectedTower.offsetY.toFixed(1)} px)`
-      : "None";
-
-    ctx.save();
-
-    ctx.fillStyle = "rgba(10, 18, 28, 0.78)";
-    ctx.strokeStyle = "rgba(148, 184, 218, 0.28)";
-    ctx.lineWidth = 1;
-    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#fbbf24";
-    ctx.font = "700 11px Consolas, monospace";
-    ctx.textAlign = "left";
-    ctx.fillText(
-      `SYSTEM TELEMETRY  [${gameState.status}]  ${gameState.time.fps} FPS`,
-      cardX + 12,
-      cardY + 20
-    );
-
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "500 11px Consolas, monospace";
-    const lines = [
-      `Level:    ${level.id}/${gameState.totalLevels} · ${level.environment.themeName || level.difficulty} (${level.environment.windSpeedMs.toFixed(1)} m/s)`,
-      `World:    ${level.towers.length} pylons · ${(level.platforms || []).length} plat · ${(level.bridges || []).length} bridges · ${level.cable.currentTensionKN} kN`,
-      `Selected: ${offsetStr}`,
-      `Pointer:  (${Math.round(mouse.x)}, ${Math.round(mouse.y)}) · Last Key: ${gameState.input.lastKeyPressed}`
-    ];
-
-    lines.forEach((line, idx) => {
-      ctx.fillText(line, cardX + 12, cardY + 42 + idx * 18);
-    });
-
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "500 10px Consolas, monospace";
-    ctx.fillText(
-      "Keys: [1-5] Levels  [A/D] Tower  [W/S or ↑/↓] Sheave",
-      cardX + 12,
-      cardY + 123
-    );
-    ctx.fillText(
-      "      [Space/Esc] Pause  [Enter] Dispatch  [C] Colliders  [H] HUD",
-      cardX + 12,
-      cardY + 139
-    );
-
-    ctx.restore();
-  }
-
-  function renderPausedBanner() {
-    ctx.save();
-    ctx.fillStyle = "rgba(8, 15, 25, 0.45)";
-    ctx.fillRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
-
-    const boxW = 300;
-    const boxH = 82;
-    const boxX = (CONFIG.LOGICAL_WIDTH - boxW) * 0.5;
-    const boxY = (CONFIG.LOGICAL_HEIGHT - boxH) * 0.5;
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.7)";
-    ctx.lineWidth = 1.5;
-    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#fde68a";
-    ctx.font = "700 20px Segoe UI, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("SIMULATION PAUSED", CONFIG.LOGICAL_WIDTH * 0.5, boxY + 36);
-
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "500 12px Consolas, monospace";
-    ctx.fillText("Press Space or click Resume", CONFIG.LOGICAL_WIDTH * 0.5, boxY + 60);
-    ctx.restore();
-  }
-
-  function drawRoundedRect(context, x, y, width, height, radius) {
-    const r = Math.min(radius, width * 0.5, height * 0.5);
-    context.beginPath();
-    context.moveTo(x + r, y);
-    context.lineTo(x + width - r, y);
-    context.quadraticCurveTo(x + width, y, x + width, y + r);
-    context.lineTo(x + width, y + height - r);
-    context.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-    context.lineTo(x + r, y + height);
-    context.quadraticCurveTo(x, y + height, x, y + height - r);
-    context.lineTo(x, y + r);
-    context.quadraticCurveTo(x, y, x + r, y);
-    context.closePath();
-  }
-
-  function lerp(a, b, t) {
-    return a + (b - a) * t;
+    const t = clamp(totalProgress, 0, 1) * spans.length;
+    const idx = Math.min(spans.length - 1, Math.floor(t));
+    const localT = t - idx;
+    const span = spans[idx];
+    const x =
+      (1 - localT) * (1 - localT) * span.p0.x +
+      2 * (1 - localT) * localT * span.ctrl.x +
+      localT * localT * span.p2.x;
+    const y =
+      (1 - localT) * (1 - localT) * span.p0.y +
+      2 * (1 - localT) * localT * span.ctrl.y +
+      localT * localT * span.p2.y;
+    const dx =
+      2 * (1 - localT) * (span.ctrl.x - span.p0.x) +
+      2 * localT * (span.p2.x - span.ctrl.x);
+    const dy =
+      2 * (1 - localT) * (span.ctrl.y - span.p0.y) +
+      2 * localT * (span.p2.y - span.ctrl.y);
+    return { x, y, angle: Math.atan2(dy, dx) };
   }
 
   // ---------------------------------------------------------------------------
-  // 12. Main Game Loop (requestAnimationFrame)
+  // 13. Main Loop
   // ---------------------------------------------------------------------------
-
-  function gameLoop(timestamp) {
-    const time = gameState.time;
-    if (time.lastTimestamp === 0) {
-      time.lastTimestamp = timestamp;
+  function frame(timestamp) {
+    const state = gameState;
+    if (!state.time.lastTimestamp) {
+      state.time.lastTimestamp = timestamp;
     }
+    const rawDelta = (timestamp - state.time.lastTimestamp) / 1000;
+    state.time.lastTimestamp = timestamp;
+    const dt = Math.min(rawDelta, CONFIG.MAX_DELTA_SECONDS);
+    state.time.delta = dt;
+    state.time.frameCount += 1;
 
-    const rawDelta = (timestamp - time.lastTimestamp) / 1000;
-    const dt = Math.min(Math.max(rawDelta, 0), CONFIG.MAX_DELTA_SECONDS);
-    time.lastTimestamp = timestamp;
-    time.delta = dt;
-    time.frameCount += 1;
-
-    time.fpsTimer += rawDelta;
-    time.fpsFrames += 1;
-    if (time.fpsTimer >= 0.5) {
-      time.fps = Math.round(time.fpsFrames / time.fpsTimer);
-      time.fpsTimer = 0;
-      time.fpsFrames = 0;
+    // FPS
+    state.time.fpsTimer += rawDelta;
+    state.time.fpsFrames += 1;
+    if (state.time.fpsTimer >= 0.5) {
+      state.time.fps = state.time.fpsFrames / state.time.fpsTimer;
+      state.time.fpsTimer = 0;
+      state.time.fpsFrames = 0;
     }
 
     update(dt);
     render();
 
-    gameState.rafId = globalScope.requestAnimationFrame(gameLoop);
+    state.rafId = globalScope.requestAnimationFrame(frame);
   }
 
   // ---------------------------------------------------------------------------
-  // 13. Boot Sequence
+  // 14. Bootstrap
   // ---------------------------------------------------------------------------
-
-  function boot() {
+  function bootstrap() {
     resizeCanvas();
     setupEventListeners();
-    renderLevelSelectCards();
+
+    // Attach the Rolling Marble physics module to the engine
+    if (globalScope.RollingMarble && globalScope.RollingMarble.attach) {
+      globalScope.RollingMarble.attach({
+        getLevel: () => gameState.activeLevel,
+        getColliders: () => (gameState.activeLevel ? gameState.activeLevel.colliders : null),
+        getTerrainYAt: (x) => {
+          const level = gameState.activeLevel;
+          return level ? getTerrainYAt(level.terrainPoints, x) : 600;
+        },
+        getBridgeYAt: (bridge, x) => {
+          return getBridgeYAt(bridge, x, bridge ? bridge.swayY : 0);
+        },
+        onLand: (surfaceKind) => {
+          AudioFX.play("marbleLand");
+        },
+        onFall: () => {
+          AudioFX.play("marbleFall");
+          showToast("Marble fell from the bridge — respawning…", "warning");
+        },
+        onHop: () => {
+          AudioFX.play("marbleHop");
+        }
+      });
+    }
+
+    syncScreenUi();
+    syncDomHud();
+    syncCalibrationDock();
+    syncMarbleDock();
+    syncMainMenuUi();
     syncSettingsUi();
-    navigateTo(SCREENS.MAIN_MENU);
 
-    globalScope.CableSheaveApp = {
-      SCREENS,
-      getState: () => gameState,
-      collision: CollisionSystem,
-      invalidateRenderCache: LayerCache.invalidate,
-      navigateTo,
-      startLevel,
-      loadLevel,
-      resetCurrentLevel,
-      togglePause,
-      toggleTelemetry,
-      dispatchTram,
-      completeCurrentLevel,
-      updateSetting,
-      resetProgress
-    };
-
-    gameState.rafId = globalScope.requestAnimationFrame(gameLoop);
+    gameState.rafId = globalScope.requestAnimationFrame(frame);
   }
 
-  boot();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootstrap);
+  } else {
+    bootstrap();
+  }
 })(window);

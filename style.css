@@ -252,20 +252,31 @@ body {
 }
 
 /* --------------------------------------------------------------------------
-   Bottom-left Gameplay Calibration Dock (compact single-row bar)
+   Bottom-left Gameplay Docks (Tower Calibration + Rolling Marble)
    -------------------------------------------------------------------------- */
-.calibration-dock {
+.bottom-gameplay-bar {
   position: absolute;
   left: clamp(8px, 1.4vw, 14px);
   bottom: clamp(6px, 1vw, 10px);
+  right: 408px;
   z-index: 5;
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: calc(var(--u) * 0.65);
+  pointer-events: none;
+}
+
+.calibration-dock,
+.marble-dock {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: calc(var(--u) * 0.72);
+  gap: calc(var(--u) * 0.6);
   width: auto;
-  max-width: calc(100% - 420px);
-  padding: calc(var(--u) * 0.42) calc(var(--u) * 0.72);
+  padding: calc(var(--u) * 0.38) calc(var(--u) * 0.65);
   background: rgba(10, 18, 28, 0.84);
   border: 1px solid var(--panel-border);
   border-radius: 9px;
@@ -278,13 +289,13 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: calc(var(--u) * 0.6);
+  gap: calc(var(--u) * 0.52);
 }
 
 .dock-tower-info {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -300,7 +311,7 @@ body {
   border: 1px solid rgba(245, 158, 11, 0.65);
   color: #fde68a;
   font-family: "Consolas", "Cascadia Code", monospace;
-  font-size: clamp(10px, 0.9vw, 12px);
+  font-size: clamp(9.5px, 0.85vw, 11.5px);
   font-weight: 700;
 }
 
@@ -308,6 +319,18 @@ body {
   background: rgba(16, 185, 129, 0.22);
   border-color: rgba(16, 185, 129, 0.75);
   color: #6ee7b7;
+}
+
+.dock-badge--cyan {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.68);
+  color: #bae6fd;
+}
+
+.dock-badge--danger {
+  background: rgba(248, 113, 113, 0.24);
+  border-color: rgba(248, 113, 113, 0.78);
+  color: #fecaca;
 }
 
 .dock-tower-meta {
@@ -319,17 +342,21 @@ body {
 
 .dock-offset {
   font-family: "Consolas", "Cascadia Code", monospace;
-  font-size: clamp(9.5px, 0.86vw, 11.5px);
+  font-size: clamp(9.5px, 0.84vw, 11.5px);
   color: var(--text-primary);
 }
 
 .dock-status {
-  font-size: clamp(8.5px, 0.75vw, 10.5px);
+  font-size: clamp(8.5px, 0.74vw, 10px);
   color: var(--text-muted);
 }
 
 .dock-status.is-aligned {
   color: #6ee7b7;
+}
+
+.dock-status.is-warning {
+  color: #fca5a5;
 }
 
 .dock-nudge-controls {
@@ -338,9 +365,9 @@ body {
   gap: 3px;
 }
 
-.dock-mini-btn {
+.dock-mini-btn,
+.dock-mode-btn {
   appearance: none;
-  width: 24px;
   height: 24px;
   border-radius: 5px;
   border: 1px solid rgba(148, 184, 218, 0.3);
@@ -354,13 +381,31 @@ body {
   transition: transform 0.12s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.dock-mini-btn:hover {
+.dock-mini-btn {
+  width: 24px;
+}
+
+.dock-mode-btn {
+  padding: 0 7px;
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-weight: 700;
+}
+
+.dock-mode-btn.is-active {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: var(--accent-cyan);
+  color: #e0f2fe;
+}
+
+.dock-mini-btn:hover,
+.dock-mode-btn:hover {
   background: rgba(56, 189, 248, 0.25);
   border-color: var(--accent-cyan);
   transform: translateY(-1px);
 }
 
-.dock-mini-btn:active {
+.dock-mini-btn:active,
+.dock-mode-btn:active {
   transform: translateY(1px) scale(0.94);
 }
 
@@ -370,13 +415,13 @@ body {
   overflow: hidden;
   width: auto;
   white-space: nowrap;
-  padding: clamp(5px, 0.55vw, 7px) 10px;
+  padding: clamp(5px, 0.5vw, 6.5px) 9px;
   border-radius: 7px;
   border: 1px solid rgba(148, 163, 184, 0.28);
   background: rgba(30, 41, 59, 0.75);
   color: #94a3b8;
   font-family: "Consolas", "Cascadia Code", monospace;
-  font-size: clamp(9.5px, 0.84vw, 11.5px);
+  font-size: clamp(9px, 0.8vw, 11px);
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: not-allowed;
@@ -1560,4 +1605,180 @@ body.reduced-motion *::before {
     grid-template-rows: auto;
     overflow-y: auto;
   }
+}
+/* === PHASE 4: Bottom Gameplay Bar & Marble Dock === */
+
+.bottom-gameplay-bar {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 12px;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.bottom-gameplay-bar.is-hidden {
+  display: none;
+}
+
+.bottom-gameplay-bar > * {
+  pointer-events: auto;
+}
+
+.calibration-dock,
+.marble-dock {
+  background: rgba(15, 30, 48, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 240px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.marble-dock {
+  border-color: rgba(125, 211, 252, 0.45);
+}
+
+.dock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dock-tower-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dock-tower-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.dock-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.dock-badge--cyan {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+}
+
+.dock-badge.is-aligned {
+  background: rgba(16, 185, 129, 0.22);
+  color: #10b981;
+}
+
+.dock-offset {
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.dock-status {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.dock-status.is-aligned {
+  color: #10b981;
+}
+
+.dock-nudge-controls {
+  display: flex;
+  gap: 4px;
+}
+
+.dock-mini-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(30, 41, 59, 0.7);
+  color: #e2e8f0;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.dock-mini-btn:hover {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: rgba(56, 189, 248, 0.7);
+}
+
+.dock-mini-btn:active {
+  transform: translateY(1px);
+}
+
+.dock-mode-btn {
+  padding: 0 10px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(30, 41, 59, 0.7);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.dock-mode-btn:hover {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: rgba(56, 189, 248, 0.7);
+}
+
+.dock-mode-btn.is-toggled {
+  background: rgba(16, 185, 129, 0.3);
+  border-color: rgba(16, 185, 129, 0.8);
+  color: #a7f3d0;
+}
+
+.dispatch-btn {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.dispatch-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dispatch-btn.is-ready {
+  background: rgba(16, 185, 129, 0.35);
+  border-color: rgba(16, 185, 129, 0.8);
+  color: #d1fae5;
+}
+
+.dispatch-btn.is-ready:hover {
+  background: rgba(16, 185, 129, 0.5);
 }

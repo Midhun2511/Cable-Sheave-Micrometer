@@ -25,14 +25,14 @@
           aria-label="Mountain Tramway 2D Game Canvas"
         ></canvas>
 
-        <!-- Gameplay HUD bar (visible during PLAYING and PAUSED states) -->
+        <!-- Gameplay HUD bar -->
         <header
           id="hud-overlay"
           class="hud-overlay is-hidden"
           aria-label="Game Controls and Level Switcher"
         >
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 3</span>
+            <span class="phase-badge">PHASE 4</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">
@@ -67,39 +67,63 @@
           </nav>
         </header>
 
-        <!-- Bottom-left Gameplay Calibration & Dispatch Dock (visible in PLAYING) -->
-        <aside
-          id="calibration-dock"
-          class="calibration-dock is-hidden"
-          aria-label="Tower Calibration Controls"
-        >
-          <div class="dock-row">
-            <div class="dock-tower-info">
-              <span id="dock-tower-badge" class="dock-badge">T1</span>
-              <div class="dock-tower-meta">
-                <strong id="dock-tower-offset" class="dock-offset">Offset: -12.0 px</strong>
-                <span id="dock-alignment-summary" class="dock-status">0 / 1 Towers Aligned</span>
+        <!-- Bottom-left Gameplay Docks: Tower Calibration + Rolling Marble -->
+        <div id="bottom-gameplay-bar" class="bottom-gameplay-bar is-hidden">
+          <aside
+            id="calibration-dock"
+            class="calibration-dock is-hidden"
+            aria-label="Tower Calibration Controls"
+          >
+            <div class="dock-row">
+              <div class="dock-tower-info">
+                <span id="dock-tower-badge" class="dock-badge">T1</span>
+                <div class="dock-tower-meta">
+                  <strong id="dock-tower-offset" class="dock-offset">Offset: -12.0 px</strong>
+                  <span id="dock-alignment-summary" class="dock-status">0 / 1 Towers Aligned</span>
+                </div>
+              </div>
+
+              <div class="dock-nudge-controls" role="group" aria-label="Tower and Sheave Adjustment">
+                <button type="button" id="btn-prev-tower" class="dock-mini-btn" title="Previous Tower (A / Left)">&#9664;</button>
+                <button type="button" id="btn-sheave-up" class="dock-mini-btn" title="Raise Sheave Saddle (W / Up)">&#9650;</button>
+                <button type="button" id="btn-sheave-down" class="dock-mini-btn" title="Lower Sheave Saddle (S / Down)">&#9660;</button>
+                <button type="button" id="btn-next-tower" class="dock-mini-btn" title="Next Tower (D / Right)">&#9654;</button>
               </div>
             </div>
 
-            <div class="dock-nudge-controls" role="group" aria-label="Tower and Sheave Adjustment">
-              <button type="button" id="btn-prev-tower" class="dock-mini-btn" title="Previous Tower (A / Left)">&#9664;</button>
-              <button type="button" id="btn-sheave-up" class="dock-mini-btn" title="Raise Sheave Saddle (W / Up)">&#9650;</button>
-              <button type="button" id="btn-sheave-down" class="dock-mini-btn" title="Lower Sheave Saddle (S / Down)">&#9660;</button>
-              <button type="button" id="btn-next-tower" class="dock-mini-btn" title="Next Tower (D / Right)">&#9654;</button>
-            </div>
-          </div>
+            <button
+              type="button"
+              id="btn-dispatch-tram"
+              class="dispatch-btn"
+              disabled
+              title="Align all towers within tolerance to dispatch tram (Enter)"
+            >
+              Align All Towers to Dispatch
+            </button>
+          </aside>
 
-          <button
-            type="button"
-            id="btn-dispatch-tram"
-            class="dispatch-btn"
-            disabled
-            title="Align all towers within tolerance to dispatch tram (Enter)"
+          <aside
+            id="marble-dock"
+            class="marble-dock"
+            aria-label="Rolling Marble Physics Controls"
           >
-            Align All Towers to Dispatch
-          </button>
-        </aside>
+            <div class="dock-tower-info">
+              <span id="dock-marble-badge" class="dock-badge dock-badge--cyan">ORB</span>
+              <div class="dock-tower-meta">
+                <strong id="dock-marble-speed" class="dock-offset">0 px/s</strong>
+                <span id="dock-marble-surface" class="dock-status">Bridge B1</span>
+              </div>
+            </div>
+
+            <div class="dock-nudge-controls" role="group" aria-label="Marble Movement Controls">
+              <button type="button" id="btn-marble-left" class="dock-mini-btn" title="Roll Marble Left (J or Drive Mode A/Left)">&#9664;</button>
+              <button type="button" id="btn-marble-jump" class="dock-mini-btn" title="Hop Marble (I or Drive Mode W/Up)">&#9650;</button>
+              <button type="button" id="btn-marble-right" class="dock-mini-btn" title="Roll Marble Right (L or Drive Mode D/Right)">&#9654;</button>
+              <button type="button" id="btn-marble-reset" class="dock-mini-btn" title="Reset Marble (B)">&#8635;</button>
+              <button type="button" id="btn-marble-mode" class="dock-mode-btn" title="Toggle WASD/Arrows between Tower &amp; Marble Drive (M)">Drive</button>
+            </div>
+          </aside>
+        </div>
 
         <!-- Screen 1: Main Menu -->
         <section
@@ -131,11 +155,7 @@
               </div>
 
               <nav class="main-menu-nav" aria-label="Main Menu Options">
-                <button
-                  type="button"
-                  id="menu-btn-play"
-                  class="menu-btn menu-btn--primary"
-                >
+                <button type="button" id="menu-btn-play" class="menu-btn menu-btn--primary">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="currentColor">
                       <path d="M8 5.14v13.72c0 .77.84 1.24 1.5.84l10.8-6.86a1 1 0 0 0 0-1.68L9.5 4.3A1 1 0 0 0 8 5.14z" />
@@ -148,11 +168,7 @@
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
 
-                <button
-                  type="button"
-                  id="menu-btn-levels"
-                  class="menu-btn"
-                >
+                <button type="button" id="menu-btn-levels" class="menu-btn">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <rect x="3" y="4" width="7" height="7" rx="1.5" />
@@ -168,11 +184,7 @@
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
 
-                <button
-                  type="button"
-                  id="menu-btn-instructions"
-                  class="menu-btn"
-                >
+                <button type="button" id="menu-btn-instructions" class="menu-btn">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="9" />
@@ -182,16 +194,12 @@
                   </span>
                   <span class="menu-btn-text">
                     <strong>Instructions</strong>
-                    <small>Sheave physics, controls &amp; safety tolerances</small>
+                    <small>Sheave physics, marble controls &amp; safety tolerances</small>
                   </span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
 
-                <button
-                  type="button"
-                  id="menu-btn-settings"
-                  class="menu-btn"
-                >
+                <button type="button" id="menu-btn-settings" class="menu-btn">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="3" />
@@ -205,11 +213,7 @@
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
 
-                <button
-                  type="button"
-                  id="menu-btn-exit"
-                  class="menu-btn menu-btn--danger"
-                >
+                <button type="button" id="menu-btn-exit" class="menu-btn menu-btn--danger">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -226,7 +230,6 @@
               </nav>
             </div>
 
-            <!-- Open right-side tramway showcase badge -->
             <div class="scenery-showcase-badge">
               <span class="showcase-tag">LIVE TRAMWAY SCENERY</span>
               <strong id="menu-scenery-caption">LVL-01 &middot; Alpine Valley Crossing</strong>
@@ -235,7 +238,7 @@
           </div>
         </section>
 
-        <!-- Screen 2: Level Selection (5 Playable Levels) -->
+        <!-- Screen 2: Level Selection -->
         <section
           id="screen-level-select"
           class="screen-overlay screen-level-select"
@@ -246,9 +249,7 @@
           <div class="subscreen-container glass-panel">
             <header class="subscreen-header">
               <div class="subscreen-title-group">
-                <button type="button" id="levels-btn-back" class="back-btn">
-                  &#8592; Back
-                </button>
+                <button type="button" id="levels-btn-back" class="back-btn">&#8592; Back</button>
                 <div>
                   <h2 class="subscreen-title">Sector Level Selection</h2>
                   <p class="subscreen-subtitle">
@@ -257,20 +258,11 @@
                 </div>
               </div>
               <div class="subscreen-badges">
-                <span id="levels-progress-summary" class="status-chip status-chip--cyan">
-                  1 / 5 Unlocked
-                </span>
+                <span id="levels-progress-summary" class="status-chip status-chip--cyan">1 / 5 Unlocked</span>
               </div>
             </header>
 
-            <div
-              id="level-cards-grid"
-              class="level-cards-grid"
-              role="list"
-              aria-label="Five Playable Mountain Tramway Levels"
-            >
-              <!-- Populated dynamically with 5 level buttons from GAME_LEVELS -->
-            </div>
+            <div id="level-cards-grid" class="level-cards-grid" role="list" aria-label="Five Playable Mountain Tramway Levels"></div>
 
             <footer class="subscreen-footer">
               <span class="footer-note">
@@ -291,9 +283,7 @@
           <div class="subscreen-container glass-panel">
             <header class="subscreen-header">
               <div class="subscreen-title-group">
-                <button type="button" id="instructions-btn-back" class="back-btn">
-                  &#8592; Back
-                </button>
+                <button type="button" id="instructions-btn-back" class="back-btn">&#8592; Back</button>
                 <div>
                   <h2 class="subscreen-title">Field Manual &amp; Instructions</h2>
                   <p class="subscreen-subtitle">
@@ -301,9 +291,7 @@
                   </p>
                 </div>
               </div>
-              <button type="button" id="instructions-btn-play" class="action-pill-btn">
-                Start Calibration &#8594;
-              </button>
+              <button type="button" id="instructions-btn-play" class="action-pill-btn">Start Calibration &#8594;</button>
             </header>
 
             <div class="instructions-grid">
@@ -323,26 +311,35 @@
               </article>
 
               <article class="info-card">
-                <div class="info-card-badge">02 &middot; CONTROLS &amp; INPUT</div>
-                <h3>Mouse &amp; Keyboard Controls</h3>
+                <div class="info-card-badge">02 &middot; MARBLE PHYSICS (PHASE 4)</div>
+                <h3>Rolling Marble Controls</h3>
+                <p>
+                  A steel service marble rolls across bridges and platforms under gravity,
+                  friction and momentum. Use it to test structural integrity.
+                </p>
+                <ul class="keybind-list">
+                  <li><kbd>J</kbd> / <kbd>L</kbd> <span>Roll marble left / right</span></li>
+                  <li><kbd>I</kbd> <span>Hop marble (jump)</span></li>
+                  <li><kbd>B</kbd> <span>Reset marble to spawn</span></li>
+                  <li><kbd>M</kbd> <span>Toggle WASD/Arrows to Marble Drive mode</span></li>
+                  <li><kbd>A</kbd> <kbd>D</kbd> / <kbd>&#8592;</kbd> <kbd>&#8594;</kbd> <span>In Drive mode: roll marble</span></li>
+                  <li><kbd>W</kbd> / <kbd>&#8593;</kbd> <span>In Drive mode: hop marble</span></li>
+                  <li><kbd>S</kbd> / <kbd>&#8595;</kbd> <span>In Drive mode: brake / dampen</span></li>
+                </ul>
+              </article>
+
+              <article class="info-card">
+                <div class="info-card-badge">03 &middot; CONTROLS &amp; SAFETY</div>
+                <h3>Tower Calibration &amp; Progression</h3>
                 <ul class="keybind-list">
                   <li><kbd>Click Tower</kbd> / <kbd>A</kbd> <kbd>D</kbd> <span>Select support pylon (T1&ndash;T3)</span></li>
                   <li><kbd>W</kbd> <kbd>S</kbd> / <kbd>&#8593;</kbd> <kbd>&#8595;</kbd> <span>Raise or lower sheave saddle</span></li>
-                  <li><kbd>Drag Saddle</kbd> / <kbd>&#9650;</kbd> <kbd>&#9660;</kbd> <span>Fine-tune height with mouse</span></li>
+                  <li><kbd>Drag Saddle</kbd> <span>Fine-tune height with mouse</span></li>
                   <li><kbd>Enter</kbd> <span>Dispatch tram when all towers align</span></li>
                   <li><kbd>Space</kbd> / <kbd>P</kbd> / <kbd>Esc</kbd> <span>Open or resume Pause Menu</span></li>
                   <li><kbd>R</kbd> / <kbd>H</kbd> / <kbd>C</kbd> <span>Reset / Telemetry / Collider Bounds</span></li>
                   <li><kbd>1</kbd>&ndash;<kbd>5</kbd> <span>Switch between unlocked sectors</span></li>
                 </ul>
-              </article>
-
-              <article class="info-card">
-                <div class="info-card-badge">03 &middot; PROGRESSION &amp; SAFETY</div>
-                <h3>Unlocking All Five Sectors</h3>
-                <p>
-                  You start with <strong>LVL-01 Alpine Valley Crossing</strong> unlocked. Higher
-                  altitude sectors introduce additional towers, tighter tolerances, and stronger alpine crosswinds.
-                </p>
                 <div class="legend-pills">
                   <span class="legend-item legend-item--amber">Amber Ring = Selected Tower</span>
                   <span class="legend-item legend-item--cyan">Cyan Ring = Hovered Tower</span>
@@ -364,9 +361,7 @@
           <div class="subscreen-container subscreen-container--compact glass-panel">
             <header class="subscreen-header">
               <div class="subscreen-title-group">
-                <button type="button" id="settings-btn-back" class="back-btn">
-                  &#8592; Back
-                </button>
+                <button type="button" id="settings-btn-back" class="back-btn">&#8592; Back</button>
                 <div>
                   <h2 class="subscreen-title">System Settings</h2>
                   <p class="subscreen-subtitle">
@@ -395,15 +390,7 @@
                   <small>Adjust synthesized interface sound level</small>
                 </div>
                 <div class="volume-control">
-                  <input
-                    type="range"
-                    id="setting-volume"
-                    min="0"
-                    max="100"
-                    step="5"
-                    value="60"
-                    aria-label="Master Audio Volume"
-                  />
+                  <input type="range" id="setting-volume" min="0" max="100" step="5" value="60" aria-label="Master Audio Volume" />
                   <span id="setting-volume-value" class="volume-readout">60%</span>
                 </div>
               </div>
@@ -457,15 +444,13 @@
                   <strong>Reset Sector Progression</strong>
                   <small>Re-lock Levels 2&ndash;5 and clear saved completion scores</small>
                 </div>
-                <button type="button" id="setting-reset-progress" class="danger-outline-btn">
-                  Reset Progress
-                </button>
+                <button type="button" id="setting-reset-progress" class="danger-outline-btn">Reset Progress</button>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- Screen 5: Working Pause Menu -->
+        <!-- Screen 5: Pause Menu -->
         <section
           id="screen-pause-menu"
           class="screen-overlay screen-modal"
@@ -476,12 +461,8 @@
           <div class="modal-card glass-panel">
             <div class="modal-badge">SIMULATION PAUSED</div>
             <h2 class="modal-title">Pause Menu</h2>
-            <p id="pause-level-subtitle" class="modal-subtitle">
-              LVL-01 &middot; Alpine Valley Crossing
-            </p>
-            <div id="pause-calibration-summary" class="modal-stat-pill">
-              0 / 1 Towers Within Tolerance
-            </div>
+            <p id="pause-level-subtitle" class="modal-subtitle">LVL-01 &middot; Alpine Valley Crossing</p>
+            <div id="pause-calibration-summary" class="modal-stat-pill">0 / 1 Towers Within Tolerance</div>
 
             <nav class="modal-actions" aria-label="Pause Menu Options">
               <button type="button" id="pause-btn-resume" class="menu-btn menu-btn--primary menu-btn--compact">
@@ -521,9 +502,7 @@
           hidden
         >
           <div class="modal-card modal-card--wide glass-panel">
-            <div id="complete-level-badge" class="modal-badge modal-badge--emerald">
-              SECTOR CALIBRATED
-            </div>
+            <div id="complete-level-badge" class="modal-badge modal-badge--emerald">SECTOR CALIBRATED</div>
             <h2 id="complete-level-title" class="modal-title">Alpine Valley Crossing Complete!</h2>
             <p id="complete-unlock-notice" class="modal-subtitle">
               Next sector unlocked: LVL-02 &middot; Twin Ridge Ascent
@@ -591,7 +570,6 @@
           </div>
         </section>
 
-        <!-- Non-blocking Feedback Toast -->
         <div id="toast-banner" class="toast-banner" role="status" aria-live="polite" hidden></div>
 
         <noscript>
@@ -602,8 +580,8 @@
       </section>
     </main>
 
-    <!-- Load level blueprints first, then core engine script -->
     <script src="levels/levels.js"></script>
+    <script src="marble.js"></script>
     <script src="script.js"></script>
   </body>
 </html>
