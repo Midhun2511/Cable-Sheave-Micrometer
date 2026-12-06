@@ -1832,3 +1832,53 @@ body.reduced-motion *::before {
     max-width: calc(100% - 32px);
   }
 }
+/* === PHASE 6: Micrometer Dock === */
+
+.micrometer-dock {
+  background: rgba(15, 30, 48, 0.88);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 280px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.micrometer-dock.is-hidden { display: none; }
+
+.dock-badge--amber {
+  background: rgba(245, 158, 11, 0.22);
+  color: #f59e0b;
+}
+
+.micrometer-canvas {
+  width: 100%;
+  height: 120px;
+  display: block;
+  border-radius: 8px;
+  background:
+    radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
+    linear-gradient(180deg, #0b1420 0%, #060c15 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  cursor: grab;
+  touch-action: none;
+}
+
+.micrometer-canvas:active { cursor: grabbing; }
+
+.micrometer-dock .dock-mini-btn {
+  min-width: 32px;
+  font-size: 11px;
+}
+
+.micrometer-dock .dock-tower-meta {
+  line-height: 1.35;
+}
+
+@media (max-width: 1440px) {
+  .bottom-gameplay-bar { flex-wrap: wrap; max-width: calc(100% - 32px); }
+  .micrometer-dock { min-width: 240px; }
+}

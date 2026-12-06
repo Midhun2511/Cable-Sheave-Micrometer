@@ -10,34 +10,43 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1e30'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%2338bdf8' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f59e0b'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="style.css" />
+
+    <!--
+      Phase 6 defensive fallback styles for the micrometer canvas.
+      These ensure the canvas has a non-zero layout box even if style.css
+      does not yet define .micrometer-canvas, so Micrometer.bindCanvas()
+      can measure meaningful clientWidth/clientHeight.
+    -->
+    <style>
+      .micrometer-canvas {
+        display: block;
+        width: 100%;
+        min-width: 240px;
+        height: 120px;
+        background: radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
+                    linear-gradient(180deg, #0b1420 0%, #060c15 100%);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        border-radius: 8px;
+        cursor: grab;
+        touch-action: none;
+      }
+      .micrometer-canvas:active { cursor: grabbing; }
+
+      /* Prevent the empty bottom bar from reserving width when hidden */
+      .bottom-gameplay-bar.is-hidden { display: none; }
+    </style>
   </head>
   <body>
     <main class="viewport-wrapper">
-      <section
-        id="game-container"
-        class="game-container"
-        aria-label="Cable-Sheave Calibration Challenge Viewport"
-      >
-        <canvas
-          id="game-canvas"
-          width="1280"
-          height="720"
-          aria-label="Mountain Tramway 2D Game Canvas"
-        ></canvas>
+      <section id="game-container" class="game-container" aria-label="Cable-Sheave Calibration Challenge Viewport">
+        <canvas id="game-canvas" width="1280" height="720" aria-label="Mountain Tramway 2D Game Canvas"></canvas>
 
-        <!-- Gameplay HUD bar -->
-        <header
-          id="hud-overlay"
-          class="hud-overlay is-hidden"
-          aria-label="Game Controls and Level Switcher"
-        >
+        <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 5</span>
+            <span class="phase-badge">PHASE 6</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
-              <p id="hud-level-caption" class="level-caption">
-                LVL-01 &middot; Alpine Valley Crossing
-              </p>
+              <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
             </div>
           </div>
 
@@ -51,29 +60,16 @@
             </div>
 
             <div class="action-buttons">
-              <button type="button" id="btn-pause" class="hud-btn" title="Pause / Open Pause Menu (Space or Esc)">
-                Pause
-              </button>
-              <button type="button" id="btn-reset" class="hud-btn" title="Reset Level State (R)">
-                Reset
-              </button>
-              <button type="button" id="btn-hud" class="hud-btn is-toggled" title="Toggle Telemetry (H)">
-                HUD
-              </button>
-              <button type="button" id="btn-menu" class="hud-btn hud-btn--accent" title="Open Pause Menu (Esc)">
-                Menu
-              </button>
+              <button type="button" id="btn-pause" class="hud-btn" title="Pause / Open Pause Menu (Space or Esc)">Pause</button>
+              <button type="button" id="btn-reset" class="hud-btn" title="Reset Level State (R)">Reset</button>
+              <button type="button" id="btn-hud" class="hud-btn is-toggled" title="Toggle Telemetry (H)">HUD</button>
+              <button type="button" id="btn-menu" class="hud-btn hud-btn--accent" title="Open Pause Menu (Esc)">Menu</button>
             </div>
           </nav>
         </header>
 
-        <!-- Bottom-left Gameplay Docks: Tower Calibration + Rolling Marble + Bridge -->
         <div id="bottom-gameplay-bar" class="bottom-gameplay-bar is-hidden">
-          <aside
-            id="calibration-dock"
-            class="calibration-dock is-hidden"
-            aria-label="Tower Calibration Controls"
-          >
+          <aside id="calibration-dock" class="calibration-dock is-hidden" aria-label="Tower Calibration Controls">
             <div class="dock-row">
               <div class="dock-tower-info">
                 <span id="dock-tower-badge" class="dock-badge">T1</span>
@@ -82,7 +78,6 @@
                   <span id="dock-alignment-summary" class="dock-status">0 / 1 Towers Aligned</span>
                 </div>
               </div>
-
               <div class="dock-nudge-controls" role="group" aria-label="Tower and Sheave Adjustment">
                 <button type="button" id="btn-prev-tower" class="dock-mini-btn" title="Previous Tower (A / Left)">&#9664;</button>
                 <button type="button" id="btn-sheave-up" class="dock-mini-btn" title="Raise Sheave Saddle (W / Up)">&#9650;</button>
@@ -90,23 +85,10 @@
                 <button type="button" id="btn-next-tower" class="dock-mini-btn" title="Next Tower (D / Right)">&#9654;</button>
               </div>
             </div>
-
-            <button
-              type="button"
-              id="btn-dispatch-tram"
-              class="dispatch-btn"
-              disabled
-              title="Align all towers within tolerance to dispatch tram (Enter)"
-            >
-              Align All Towers to Dispatch
-            </button>
+            <button type="button" id="btn-dispatch-tram" class="dispatch-btn" disabled title="Align all towers within tolerance to dispatch tram (Enter)">Align All Towers to Dispatch</button>
           </aside>
 
-          <aside
-            id="marble-dock"
-            class="marble-dock"
-            aria-label="Rolling Marble Physics Controls"
-          >
+          <aside id="marble-dock" class="marble-dock" aria-label="Rolling Marble Physics Controls">
             <div class="dock-tower-info">
               <span id="dock-marble-badge" class="dock-badge dock-badge--cyan">ORB</span>
               <div class="dock-tower-meta">
@@ -114,7 +96,6 @@
                 <span id="dock-marble-surface" class="dock-status">Bridge B1</span>
               </div>
             </div>
-
             <div class="dock-nudge-controls" role="group" aria-label="Marble Movement Controls">
               <button type="button" id="btn-marble-left" class="dock-mini-btn" title="Roll Marble Left (J or Drive Mode A/Left)">&#9664;</button>
               <button type="button" id="btn-marble-jump" class="dock-mini-btn" title="Hop Marble (I or Drive Mode W/Up)">&#9650;</button>
@@ -124,12 +105,7 @@
             </div>
           </aside>
 
-          <!-- NEW: Phase 5 Bridge Adjustment Dock -->
-          <aside
-            id="bridge-dock"
-            class="bridge-dock"
-            aria-label="Adjustable Bridge Controls"
-          >
+          <aside id="bridge-dock" class="bridge-dock" aria-label="Adjustable Bridge Controls">
             <div class="dock-tower-info">
               <span id="dock-bridge-badge" class="dock-badge dock-badge--violet">BRG</span>
               <div class="dock-tower-meta">
@@ -137,63 +113,79 @@
                 <span id="dock-bridge-stability" class="dock-status">Stability: 100%</span>
               </div>
             </div>
-
             <div class="dock-nudge-controls" role="group" aria-label="Bridge Adjustment Controls">
               <button type="button" id="btn-bridge-prev" class="dock-mini-btn" title="Previous Bridge (Shift+A / Shift+Left)">&#9664;</button>
               <button type="button" id="btn-bridge-up" class="dock-mini-btn" title="Raise Bridge Deck (Shift+W / Shift+Up)">&#9650;</button>
               <button type="button" id="btn-bridge-down" class="dock-mini-btn" title="Lower Bridge Deck (Shift+S / Shift+Down)">&#9660;</button>
               <button type="button" id="btn-bridge-next" class="dock-mini-btn" title="Next Bridge (Shift+D / Shift+Right)">&#9654;</button>
             </div>
-
             <div class="dock-nudge-controls" role="group" aria-label="Bridge Width & Stiffness Controls">
-              <button type="button" id="btn-bridge-narrower" class="dock-mode-btn" title="Narrow Bridge (Q / Shift+Left)">Width -</button>
-              <button type="button" id="btn-bridge-wider" class="dock-mode-btn" title="Widen Bridge (E / Shift+Right)">Width +</button>
+              <button type="button" id="btn-bridge-narrower" class="dock-mode-btn" title="Narrow Bridge (Q)">Width -</button>
+              <button type="button" id="btn-bridge-wider" class="dock-mode-btn" title="Widen Bridge (E)">Width +</button>
               <button type="button" id="btn-bridge-stiffer" class="dock-mode-btn" title="Stiffen bridge (T)">Stiff +</button>
               <button type="button" id="btn-bridge-loosen" class="dock-mode-btn" title="Loosen bridge (Y)">Stiff -</button>
             </div>
-
             <div class="dock-tower-meta">
               <span id="dock-bridge-state" class="dock-status">STATE: SAFE</span>
               <span id="dock-bridge-hint" class="dock-status">Align deck to dashed cyan guide</span>
             </div>
           </aside>
+
+          <!-- Phase 6 Micrometer Dock — canvas kept 260×120 internal resolution.
+               CSS controls visual size; JS reads clientWidth on first visible paint. -->
+          <aside id="micrometer-dock" class="micrometer-dock" aria-label="Cable-Sheave Micrometer">
+            <div class="dock-tower-info">
+              <span id="dock-micrometer-badge" class="dock-badge dock-badge--amber">µm</span>
+              <div class="dock-tower-meta">
+                <strong id="dock-micrometer-reading" class="dock-offset">0.000 mm</strong>
+                <span id="dock-micrometer-target" class="dock-status">Target: 0.000 mm</span>
+              </div>
+            </div>
+
+            <canvas
+              id="micrometer-canvas"
+              class="micrometer-canvas"
+              width="260"
+              height="120"
+              aria-label="Micrometer Measurement Dial"
+            ></canvas>
+
+            <div class="dock-nudge-controls" role="group" aria-label="Micrometer Thimble Controls">
+              <button type="button" id="btn-micrometer-coarse-down" class="dock-mini-btn" title="Coarse decrease (Shift+A / Shift+Left)">&#9664;&#9664;</button>
+              <button type="button" id="btn-micrometer-fine-down" class="dock-mini-btn" title="Fine decrease (Shift+S / Shift+Down)">&#9664;</button>
+              <button type="button" id="btn-micrometer-fine-up" class="dock-mini-btn" title="Fine increase (Shift+W / Shift+Up)">&#9654;</button>
+              <button type="button" id="btn-micrometer-coarse-up" class="dock-mini-btn" title="Coarse increase (Shift+D / Shift+Right)">&#9654;&#9654;</button>
+            </div>
+
+            <div class="dock-tower-meta">
+              <span id="dock-micrometer-state" class="dock-status">WITHIN LIMITS</span>
+              <span id="dock-micrometer-hint" class="dock-status">Drag thimble · Shift+A/D coarse · Shift+W/S fine</span>
+            </div>
+          </aside>
         </div>
 
         <!-- Screen 1: Main Menu -->
-        <section
-          id="screen-main-menu"
-          class="screen-overlay screen-main-menu is-active"
-          data-screen="MAIN_MENU"
-          aria-label="Main Menu"
-        >
+        <section id="screen-main-menu" class="screen-overlay screen-main-menu is-active" data-screen="MAIN_MENU" aria-label="Main Menu">
           <div class="main-menu-layout">
             <div class="main-menu-panel glass-panel">
               <div class="title-eyebrow">
                 <span class="eyebrow-dot" aria-hidden="true"></span>
                 <span>ALPINE ENGINEERING PUZZLE LAB</span>
               </div>
-
               <h1 class="hero-title">Cable-Sheave Calibration Challenge</h1>
               <p class="hero-subtitle">
                 Calibrate mountain pylon roller batteries, balance haul-cable tension,
-                align suspended bridges, and safely guide aerial tramways across five alpine passes.
+                align suspended bridges with micrometer precision, and safely guide
+                aerial tramways across five alpine passes.
               </p>
-
               <div class="menu-progress-strip">
-                <span id="menu-progress-pill" class="status-chip">
-                  0 / 5 Sectors Completed
-                </span>
-                <span id="menu-next-sector-pill" class="status-chip status-chip--cyan">
-                  Next: LVL-01 &middot; Alpine Valley Crossing
-                </span>
+                <span id="menu-progress-pill" class="status-chip">0 / 5 Sectors Completed</span>
+                <span id="menu-next-sector-pill" class="status-chip status-chip--cyan">Next: LVL-01 &middot; Alpine Valley Crossing</span>
               </div>
-
               <nav class="main-menu-nav" aria-label="Main Menu Options">
                 <button type="button" id="menu-btn-play" class="menu-btn menu-btn--primary">
                   <span class="menu-btn-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M8 5.14v13.72c0 .77.84 1.24 1.5.84l10.8-6.86a1 1 0 0 0 0-1.68L9.5 4.3A1 1 0 0 0 8 5.14z" />
-                    </svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72c0 .77.84 1.24 1.5.84l10.8-6.86a1 1 0 0 0 0-1.68L9.5 4.3A1 1 0 0 0 8 5.14z" /></svg>
                   </span>
                   <span class="menu-btn-text">
                     <strong>Play</strong>
@@ -201,38 +193,25 @@
                   </span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
-
                 <button type="button" id="menu-btn-levels" class="menu-btn">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="3" y="4" width="7" height="7" rx="1.5" />
-                      <rect x="14" y="4" width="7" height="7" rx="1.5" />
-                      <rect x="3" y="13" width="7" height="7" rx="1.5" />
-                      <rect x="14" y="13" width="7" height="7" rx="1.5" />
+                      <rect x="3" y="4" width="7" height="7" rx="1.5" /><rect x="14" y="4" width="7" height="7" rx="1.5" />
+                      <rect x="3" y="13" width="7" height="7" rx="1.5" /><rect x="14" y="13" width="7" height="7" rx="1.5" />
                     </svg>
                   </span>
-                  <span class="menu-btn-text">
-                    <strong>Level Selection</strong>
-                    <small>Choose from 5 mountain tramway sectors</small>
-                  </span>
+                  <span class="menu-btn-text"><strong>Level Selection</strong><small>Choose from 5 mountain tramway sectors</small></span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
-
                 <button type="button" id="menu-btn-instructions" class="menu-btn">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="9" />
-                      <path d="M12 16v-4" />
-                      <path d="M12 8h.01" />
+                      <circle cx="12" cy="12" r="9" /><path d="M12 16v-4" /><path d="M12 8h.01" />
                     </svg>
                   </span>
-                  <span class="menu-btn-text">
-                    <strong>Instructions</strong>
-                    <small>Sheave physics, bridge alignment &amp; marble controls</small>
-                  </span>
+                  <span class="menu-btn-text"><strong>Instructions</strong><small>Micrometer precision, bridge alignment &amp; marble physics</small></span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
-
                 <button type="button" id="menu-btn-settings" class="menu-btn">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -240,30 +219,21 @@
                       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                     </svg>
                   </span>
-                  <span class="menu-btn-text">
-                    <strong>Settings</strong>
-                    <small>Audio, telemetry HUD &amp; accessibility options</small>
-                  </span>
+                  <span class="menu-btn-text"><strong>Settings</strong><small>Audio, telemetry HUD &amp; accessibility options</small></span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
-
                 <button type="button" id="menu-btn-exit" class="menu-btn menu-btn--danger">
                   <span class="menu-btn-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                      <polyline points="16 17 21 12 16 7" />
-                      <line x1="21" y1="12" x2="9" y2="12" />
+                      <polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" />
                     </svg>
                   </span>
-                  <span class="menu-btn-text">
-                    <strong>Exit</strong>
-                    <small>Leave the calibration control station</small>
-                  </span>
+                  <span class="menu-btn-text"><strong>Exit</strong><small>Leave the calibration control station</small></span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
               </nav>
             </div>
-
             <div class="scenery-showcase-badge">
               <span class="showcase-tag">LIVE TRAMWAY SCENERY</span>
               <strong id="menu-scenery-caption">LVL-01 &middot; Alpine Valley Crossing</strong>
@@ -273,226 +243,132 @@
         </section>
 
         <!-- Screen 2: Level Selection -->
-        <section
-          id="screen-level-select"
-          class="screen-overlay screen-level-select"
-          data-screen="LEVEL_SELECT"
-          aria-label="Level Selection"
-          hidden
-        >
+        <section id="screen-level-select" class="screen-overlay screen-level-select" data-screen="LEVEL_SELECT" aria-label="Level Selection" hidden>
           <div class="subscreen-container glass-panel">
             <header class="subscreen-header">
               <div class="subscreen-title-group">
                 <button type="button" id="levels-btn-back" class="back-btn">&#8592; Back</button>
                 <div>
                   <h2 class="subscreen-title">Sector Level Selection</h2>
-                  <p class="subscreen-subtitle">
-                    Complete each mountain tramway sector to unlock the next elevation.
-                  </p>
+                  <p class="subscreen-subtitle">Complete each mountain tramway sector to unlock the next elevation.</p>
                 </div>
               </div>
-              <div class="subscreen-badges">
-                <span id="levels-progress-summary" class="status-chip status-chip--cyan">1 / 5 Unlocked</span>
-              </div>
+              <div class="subscreen-badges"><span id="levels-progress-summary" class="status-chip status-chip--cyan">1 / 5 Unlocked</span></div>
             </header>
-
             <div id="level-cards-grid" class="level-cards-grid" role="list" aria-label="Five Playable Mountain Tramway Levels"></div>
-
-            <footer class="subscreen-footer">
-              <span class="footer-note">
-                Tip: Hover an unlocked sector card to preview its alpine mountain biome in the background.
-              </span>
-            </footer>
+            <footer class="subscreen-footer"><span class="footer-note">Tip: Hover an unlocked sector card to preview its alpine mountain biome in the background.</span></footer>
           </div>
         </section>
 
         <!-- Screen 3: Instructions -->
-        <section
-          id="screen-instructions"
-          class="screen-overlay screen-instructions"
-          data-screen="INSTRUCTIONS"
-          aria-label="Instructions"
-          hidden
-        >
+        <section id="screen-instructions" class="screen-overlay screen-instructions" data-screen="INSTRUCTIONS" aria-label="Instructions" hidden>
           <div class="subscreen-container glass-panel">
             <header class="subscreen-header">
               <div class="subscreen-title-group">
                 <button type="button" id="instructions-btn-back" class="back-btn">&#8592; Back</button>
                 <div>
                   <h2 class="subscreen-title">Field Manual &amp; Instructions</h2>
-                  <p class="subscreen-subtitle">
-                    Learn how mountain tramway sheaves support haul cables and how to calibrate bridges and towers.
-                  </p>
+                  <p class="subscreen-subtitle">Learn how mountain tramway sheaves support haul cables and how to calibrate bridges with micrometer precision.</p>
                 </div>
               </div>
               <button type="button" id="instructions-btn-play" class="action-pill-btn">Start Calibration &#8594;</button>
             </header>
-
             <div class="instructions-grid">
               <article class="info-card">
                 <div class="info-card-badge">01 &middot; ENGINEERING CONCEPT</div>
                 <h3>What Is Sheave Calibration?</h3>
-                <p>
-                  Aerial tramway pylons guide heavy steel haul cables across grooved pulley wheels
-                  called <strong>sheave batteries</strong>. Raising or lowering a tower&rsquo;s
-                  sheave saddle keeps cable deflection angles smooth and prevents excessive bearing load.
-                </p>
+                <p>Aerial tramway pylons guide heavy steel haul cables across grooved pulley wheels called <strong>sheave batteries</strong>. Raising or lowering a tower&rsquo;s sheave saddle keeps cable deflection angles smooth and prevents excessive bearing load.</p>
                 <ul class="info-list">
                   <li>Each tower shows a dashed horizontal <strong>target guide</strong> at its ideal saddle height.</li>
                   <li>Move every tower&rsquo;s sheave assembly inside the sector&rsquo;s <strong>tolerance band</strong> (turns emerald green).</li>
                   <li>Once all towers are aligned, dispatch the tram cabin safely to the summit!</li>
                 </ul>
               </article>
-
               <article class="info-card">
                 <div class="info-card-badge">02 &middot; MARBLE PHYSICS (PHASE 4)</div>
                 <h3>Rolling Marble Controls</h3>
-                <p>
-                  A steel service marble rolls across bridges and platforms under gravity,
-                  friction and momentum. Use it to test structural integrity.
-                </p>
+                <p>A steel service marble rolls across bridges and platforms under gravity, friction and momentum.</p>
                 <ul class="keybind-list">
                   <li><kbd>J</kbd> / <kbd>L</kbd> <span>Roll marble left / right</span></li>
-                  <li><kbd>I</kbd> <span>Hop marble (jump)</span></li>
-                  <li><kbd>B</kbd> <span>Reset marble to spawn</span></li>
-                  <li><kbd>M</kbd> <span>Toggle WASD/Arrows to Marble Drive mode</span></li>
-                  <li><kbd>A</kbd> <kbd>D</kbd> / <kbd>&#8592;</kbd> <kbd>&#8594;</kbd> <span>In Drive mode: roll marble</span></li>
-                  <li><kbd>W</kbd> / <kbd>&#8593;</kbd> <span>In Drive mode: hop marble</span></li>
-                  <li><kbd>S</kbd> / <kbd>&#8595;</kbd> <span>In Drive mode: brake / dampen</span></li>
+                  <li><kbd>I</kbd> <span>Hop marble</span></li>
+                  <li><kbd>B</kbd> <span>Reset marble</span></li>
+                  <li><kbd>M</kbd> <span>Toggle Marble Drive mode</span></li>
                 </ul>
               </article>
-
               <article class="info-card">
                 <div class="info-card-badge">03 &middot; ADJUSTABLE BRIDGES (PHASE 5)</div>
                 <h3>Bridge Alignment &amp; Stability</h3>
-                <p>
-                  Suspended bridges have adjustable deck height, span width, and stiffness.
-                  Align the deck to the cyan guide to keep the marble from falling.
-                </p>
+                <p>Suspended bridges have adjustable deck height, span width, and stiffness.</p>
                 <ul class="keybind-list">
                   <li><kbd>Shift</kbd>+<kbd>A</kbd>/<kbd>D</kbd> <span>Cycle bridges</span></li>
                   <li><kbd>Shift</kbd>+<kbd>W</kbd>/<kbd>S</kbd> <span>Raise / lower deck</span></li>
                   <li><kbd>Q</kbd> / <kbd>E</kbd> <span>Narrow / widen span</span></li>
                   <li><kbd>T</kbd> / <kbd>Y</kbd> <span>Stiffen / loosen bridge</span></li>
                 </ul>
-                <div class="legend-pills">
-                  <span class="legend-item legend-item--cyan">Cyan Guide = Target Deck</span>
-                  <span class="legend-item legend-item--emerald">Emerald = Safe Calibration</span>
-                  <span class="legend-item legend-item--amber">Amber = Warning Zone</span>
-                  <span class="legend-item legend-item--red">Red = Unsafe / Marble Falls</span>
-                </div>
               </article>
-
               <article class="info-card">
-                <div class="info-card-badge">04 &middot; CONTROLS &amp; SAFETY</div>
-                <h3>Tower Calibration &amp; Progression</h3>
+                <div class="info-card-badge">04 &middot; MICROMETER (PHASE 6)</div>
+                <h3>Precision Thimble Control</h3>
+                <p>The cable-sheave micrometer provides sub-millimeter deck positioning. Drag the thimble or use keys for micrometer-grade adjustments.</p>
                 <ul class="keybind-list">
-                  <li><kbd>Click Tower</kbd> / <kbd>A</kbd> <kbd>D</kbd> <span>Select support pylon (T1&ndash;T3)</span></li>
-                  <li><kbd>W</kbd> <kbd>S</kbd> / <kbd>&#8593;</kbd> <kbd>&#8595;</kbd> <span>Raise or lower sheave saddle</span></li>
-                  <li><kbd>Enter</kbd> <span>Dispatch tram when all towers align</span></li>
-                  <li><kbd>Space</kbd> / <kbd>P</kbd> / <kbd>Esc</kbd> <span>Open or resume Pause Menu</span></li>
-                  <li><kbd>R</kbd> / <kbd>H</kbd> / <kbd>C</kbd> <span>Reset / Telemetry / Collider Bounds</span></li>
-                  <li><kbd>1</kbd>&ndash;<kbd>5</kbd> <span>Switch between unlocked sectors</span></li>
+                  <li><kbd>Mouse Drag</kbd> <span>Rotate micrometer thimble</span></li>
+                  <li><kbd>Shift</kbd>+<kbd>A</kbd> / <kbd>D</kbd> <span>Coarse adjustment (±10 µm)</span></li>
+                  <li><kbd>Shift</kbd>+<kbd>W</kbd> / <kbd>S</kbd> <span>Fine adjustment (±1 µm)</span></li>
+                  <li><kbd>Z</kbd> <span>Reset micrometer to zero</span></li>
                 </ul>
+                <div class="legend-pills">
+                  <span class="legend-item legend-item--emerald">Green Dial = In Tolerance</span>
+                  <span class="legend-item legend-item--amber">Amber Dial = Approaching Limit</span>
+                  <span class="legend-item legend-item--red">Red Dial = Out of Range</span>
+                </div>
               </article>
             </div>
           </div>
         </section>
 
         <!-- Screen 4: Settings -->
-        <section
-          id="screen-settings"
-          class="screen-overlay screen-settings"
-          data-screen="SETTINGS"
-          aria-label="Settings"
-          hidden
-        >
+        <section id="screen-settings" class="screen-overlay screen-settings" data-screen="SETTINGS" aria-label="Settings" hidden>
           <div class="subscreen-container subscreen-container--compact glass-panel">
             <header class="subscreen-header">
               <div class="subscreen-title-group">
                 <button type="button" id="settings-btn-back" class="back-btn">&#8592; Back</button>
                 <div>
                   <h2 class="subscreen-title">System Settings</h2>
-                  <p class="subscreen-subtitle">
-                    Configure audio feedback, engineering HUD overlays, and saved progression.
-                  </p>
+                  <p class="subscreen-subtitle">Configure audio feedback, engineering HUD overlays, and saved progression.</p>
                 </div>
               </div>
               <span class="status-chip status-chip--emerald">Auto-Saved</span>
             </header>
-
             <div class="settings-list">
               <div class="setting-row">
-                <div class="setting-copy">
-                  <strong>UI &amp; Calibration Sound Effects</strong>
-                  <small>Synthesized mechanical hover, click, alignment &amp; dispatch audio</small>
-                </div>
-                <label class="toggle-switch">
-                  <input type="checkbox" id="setting-sfx" checked />
-                  <span class="toggle-slider"></span>
-                </label>
+                <div class="setting-copy"><strong>UI &amp; Calibration Sound Effects</strong><small>Synthesized mechanical hover, click, alignment &amp; dispatch audio</small></div>
+                <label class="toggle-switch"><input type="checkbox" id="setting-sfx" checked /><span class="toggle-slider"></span></label>
               </div>
-
               <div class="setting-row">
-                <div class="setting-copy">
-                  <strong>Master Audio Volume</strong>
-                  <small>Adjust synthesized interface sound level</small>
-                </div>
+                <div class="setting-copy"><strong>Master Audio Volume</strong><small>Adjust synthesized interface sound level</small></div>
                 <div class="volume-control">
                   <input type="range" id="setting-volume" min="0" max="100" step="5" value="60" aria-label="Master Audio Volume" />
                   <span id="setting-volume-value" class="volume-readout">60%</span>
                 </div>
               </div>
-
               <div class="setting-row">
-                <div class="setting-copy">
-                  <strong>System Telemetry HUD</strong>
-                  <small>Display engineering FPS, tension &amp; pointer readout during gameplay</small>
-                </div>
-                <label class="toggle-switch">
-                  <input type="checkbox" id="setting-telemetry" checked />
-                  <span class="toggle-slider"></span>
-                </label>
+                <div class="setting-copy"><strong>System Telemetry HUD</strong><small>Display engineering FPS, tension &amp; pointer readout during gameplay</small></div>
+                <label class="toggle-switch"><input type="checkbox" id="setting-telemetry" checked /><span class="toggle-slider"></span></label>
               </div>
-
               <div class="setting-row">
-                <div class="setting-copy">
-                  <strong>Engineering Crosshair Reticle</strong>
-                  <small>Show coordinate reticle &amp; position tooltip on canvas hover</small>
-                </div>
-                <label class="toggle-switch">
-                  <input type="checkbox" id="setting-crosshair" checked />
-                  <span class="toggle-slider"></span>
-                </label>
+                <div class="setting-copy"><strong>Engineering Crosshair Reticle</strong><small>Show coordinate reticle &amp; position tooltip on canvas hover</small></div>
+                <label class="toggle-switch"><input type="checkbox" id="setting-crosshair" checked /><span class="toggle-slider"></span></label>
               </div>
-
               <div class="setting-row">
-                <div class="setting-copy">
-                  <strong>Collision Bounds Overlay</strong>
-                  <small>Draw physics collider boxes for platforms, bridges, towers &amp; terrain (C)</small>
-                </div>
-                <label class="toggle-switch">
-                  <input type="checkbox" id="setting-colliders" />
-                  <span class="toggle-slider"></span>
-                </label>
+                <div class="setting-copy"><strong>Collision Bounds Overlay</strong><small>Draw physics collider boxes for platforms, bridges, towers &amp; terrain (C)</small></div>
+                <label class="toggle-switch"><input type="checkbox" id="setting-colliders" /><span class="toggle-slider"></span></label>
               </div>
-
               <div class="setting-row">
-                <div class="setting-copy">
-                  <strong>Reduced Motion</strong>
-                  <small>Minimize background tram travel &amp; UI transition animations</small>
-                </div>
-                <label class="toggle-switch">
-                  <input type="checkbox" id="setting-reduced-motion" />
-                  <span class="toggle-slider"></span>
-                </label>
+                <div class="setting-copy"><strong>Reduced Motion</strong><small>Minimize background tram travel &amp; UI transition animations</small></div>
+                <label class="toggle-switch"><input type="checkbox" id="setting-reduced-motion" /><span class="toggle-slider"></span></label>
               </div>
-
               <div class="setting-row setting-row--danger">
-                <div class="setting-copy">
-                  <strong>Reset Sector Progression</strong>
-                  <small>Re-lock Levels 2&ndash;5 and clear saved completion scores</small>
-                </div>
+                <div class="setting-copy"><strong>Reset Sector Progression</strong><small>Re-lock Levels 2&ndash;5 and clear saved completion scores</small></div>
                 <button type="button" id="setting-reset-progress" class="danger-outline-btn">Reset Progress</button>
               </div>
             </div>
@@ -500,143 +376,71 @@
         </section>
 
         <!-- Screen 5: Pause Menu -->
-        <section
-          id="screen-pause-menu"
-          class="screen-overlay screen-modal"
-          data-screen="PAUSED"
-          aria-label="Pause Menu"
-          hidden
-        >
+        <section id="screen-pause-menu" class="screen-overlay screen-modal" data-screen="PAUSED" aria-label="Pause Menu" hidden>
           <div class="modal-card glass-panel">
             <div class="modal-badge">SIMULATION PAUSED</div>
             <h2 class="modal-title">Pause Menu</h2>
             <p id="pause-level-subtitle" class="modal-subtitle">LVL-01 &middot; Alpine Valley Crossing</p>
             <div id="pause-calibration-summary" class="modal-stat-pill">0 / 1 Towers Within Tolerance</div>
             <div id="pause-bridge-summary" class="modal-stat-pill">0 / 1 Bridges Aligned</div>
-
+            <div id="pause-micrometer-summary" class="modal-stat-pill">Micrometer: 0.000 mm</div>
             <nav class="modal-actions" aria-label="Pause Menu Options">
-              <button type="button" id="pause-btn-resume" class="menu-btn menu-btn--primary menu-btn--compact">
-                <span class="menu-btn-text"><strong>Resume Simulation</strong></span>
-                <span class="menu-btn-arrow" aria-hidden="true">&#9654;</span>
-              </button>
-              <button type="button" id="pause-btn-restart" class="menu-btn menu-btn--compact">
-                <span class="menu-btn-text"><strong>Restart Level</strong></span>
-                <span class="menu-btn-arrow" aria-hidden="true">&#8635;</span>
-              </button>
-              <button type="button" id="pause-btn-levels" class="menu-btn menu-btn--compact">
-                <span class="menu-btn-text"><strong>Level Selection</strong></span>
-                <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
-              </button>
-              <button type="button" id="pause-btn-instructions" class="menu-btn menu-btn--compact">
-                <span class="menu-btn-text"><strong>Instructions</strong></span>
-                <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
-              </button>
-              <button type="button" id="pause-btn-settings" class="menu-btn menu-btn--compact">
-                <span class="menu-btn-text"><strong>Settings</strong></span>
-                <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
-              </button>
-              <button type="button" id="pause-btn-main-menu" class="menu-btn menu-btn--danger menu-btn--compact">
-                <span class="menu-btn-text"><strong>Return to Main Menu</strong></span>
-                <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
-              </button>
+              <button type="button" id="pause-btn-resume" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Resume Simulation</strong></span><span class="menu-btn-arrow" aria-hidden="true">&#9654;</span></button>
+              <button type="button" id="pause-btn-restart" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Restart Level</strong></span><span class="menu-btn-arrow" aria-hidden="true">&#8635;</span></button>
+              <button type="button" id="pause-btn-levels" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Level Selection</strong></span><span class="menu-btn-arrow" aria-hidden="true">&#8594;</span></button>
+              <button type="button" id="pause-btn-instructions" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Instructions</strong></span><span class="menu-btn-arrow" aria-hidden="true">&#8594;</span></button>
+              <button type="button" id="pause-btn-settings" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Settings</strong></span><span class="menu-btn-arrow" aria-hidden="true">&#8594;</span></button>
+              <button type="button" id="pause-btn-main-menu" class="menu-btn menu-btn--danger menu-btn--compact"><span class="menu-btn-text"><strong>Return to Main Menu</strong></span><span class="menu-btn-arrow" aria-hidden="true">&#8594;</span></button>
             </nav>
           </div>
         </section>
 
-        <!-- Screen 6: Level Complete Modal -->
-        <section
-          id="screen-level-complete"
-          class="screen-overlay screen-modal"
-          data-screen="LEVEL_COMPLETE"
-          aria-label="Level Complete"
-          hidden
-        >
+        <!-- Screen 6: Level Complete -->
+        <section id="screen-level-complete" class="screen-overlay screen-modal" data-screen="LEVEL_COMPLETE" aria-label="Level Complete" hidden>
           <div class="modal-card modal-card--wide glass-panel">
             <div id="complete-level-badge" class="modal-badge modal-badge--emerald">SECTOR CALIBRATED</div>
             <h2 id="complete-level-title" class="modal-title">Alpine Valley Crossing Complete!</h2>
-            <p id="complete-unlock-notice" class="modal-subtitle">
-              Next sector unlocked: LVL-02 &middot; Twin Ridge Ascent
-            </p>
-
+            <p id="complete-unlock-notice" class="modal-subtitle">Next sector unlocked: LVL-02 &middot; Twin Ridge Ascent</p>
             <div class="complete-metrics-grid">
-              <div class="metric-box">
-                <span>Alignment Accuracy</span>
-                <strong id="complete-accuracy">100%</strong>
-              </div>
-              <div class="metric-box">
-                <span>Sector Time</span>
-                <strong id="complete-time">12.4s</strong>
-              </div>
-              <div class="metric-box">
-                <span>Towers Calibrated</span>
-                <strong id="complete-towers">1 / 1</strong>
-              </div>
-              <div class="metric-box">
-                <span>Bridges Aligned</span>
-                <strong id="complete-bridges">1 / 1</strong>
-              </div>
+              <div class="metric-box"><span>Alignment Accuracy</span><strong id="complete-accuracy">100%</strong></div>
+              <div class="metric-box"><span>Sector Time</span><strong id="complete-time">12.4s</strong></div>
+              <div class="metric-box"><span>Towers Calibrated</span><strong id="complete-towers">1 / 1</strong></div>
+              <div class="metric-box"><span>Bridges Aligned</span><strong id="complete-bridges">1 / 1</strong></div>
+              <div class="metric-box"><span>Micrometer Precision</span><strong id="complete-micrometer">±5 µm</strong></div>
             </div>
-
             <div class="modal-actions modal-actions--row">
-              <button type="button" id="complete-btn-next" class="menu-btn menu-btn--primary menu-btn--compact">
-                <span class="menu-btn-text"><strong>Next Sector &#8594;</strong></span>
-              </button>
-              <button type="button" id="complete-btn-replay" class="menu-btn menu-btn--compact">
-                <span class="menu-btn-text"><strong>Replay</strong></span>
-              </button>
-              <button type="button" id="complete-btn-levels" class="menu-btn menu-btn--compact">
-                <span class="menu-btn-text"><strong>Level Select</strong></span>
-              </button>
-              <button type="button" id="complete-btn-main-menu" class="menu-btn menu-btn--compact">
-                <span class="menu-btn-text"><strong>Main Menu</strong></span>
-              </button>
+              <button type="button" id="complete-btn-next" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Next Sector &#8594;</strong></span></button>
+              <button type="button" id="complete-btn-replay" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Replay</strong></span></button>
+              <button type="button" id="complete-btn-levels" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Level Select</strong></span></button>
+              <button type="button" id="complete-btn-main-menu" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Main Menu</strong></span></button>
             </div>
           </div>
         </section>
 
-        <!-- Screen 7: Exit Screen -->
-        <section
-          id="screen-exit"
-          class="screen-overlay screen-modal"
-          data-screen="EXIT"
-          aria-label="Exit Screen"
-          hidden
-        >
+        <!-- Screen 7: Exit -->
+        <section id="screen-exit" class="screen-overlay screen-modal" data-screen="EXIT" aria-label="Exit Screen" hidden>
           <div class="modal-card glass-panel">
             <div class="modal-badge">CONTROL STATION STANDBY</div>
             <h2 class="modal-title">Session Closed</h2>
-            <p class="modal-subtitle">
-              Thank you for playing <strong>Cable-Sheave Calibration Challenge</strong>.
-              Your unlocked sectors and calibration records are safely saved in this browser.
-            </p>
+            <p class="modal-subtitle">Thank you for playing <strong>Cable-Sheave Calibration Challenge</strong>. Your unlocked sectors and calibration records are safely saved in this browser.</p>
             <p id="exit-status-note" class="exit-status-note" hidden></p>
-
             <div class="modal-actions">
-              <button type="button" id="exit-btn-return" class="menu-btn menu-btn--primary menu-btn--compact">
-                <span class="menu-btn-text"><strong>Return to Main Menu</strong></span>
-                <span class="menu-btn-arrow" aria-hidden="true">&#8592;</span>
-              </button>
-              <button type="button" id="exit-btn-close-tab" class="menu-btn menu-btn--danger menu-btn--compact">
-                <span class="menu-btn-text"><strong>Close Browser Tab</strong></span>
-                <span class="menu-btn-arrow" aria-hidden="true">&times;</span>
-              </button>
+              <button type="button" id="exit-btn-return" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Return to Main Menu</strong></span><span class="menu-btn-arrow" aria-hidden="true">&#8592;</span></button>
+              <button type="button" id="exit-btn-close-tab" class="menu-btn menu-btn--danger menu-btn--compact"><span class="menu-btn-text"><strong>Close Browser Tab</strong></span><span class="menu-btn-arrow" aria-hidden="true">&times;</span></button>
             </div>
           </div>
         </section>
 
         <div id="toast-banner" class="toast-banner" role="status" aria-live="polite" hidden></div>
-
-        <noscript>
-          <div class="noscript-banner">
-            JavaScript is required to run Cable-Sheave Calibration Challenge.
-          </div>
-        </noscript>
+        <noscript><div class="noscript-banner">JavaScript is required to run Cable-Sheave Calibration Challenge.</div></noscript>
       </section>
     </main>
 
+    <!-- Load order matters: base data → subsystems → engine -->
     <script src="levels/levels.js"></script>
     <script src="marble.js"></script>
     <script src="bridge.js"></script>
+    <script src="micrometer.js"></script>
     <script src="script.js"></script>
   </body>
 </html>

@@ -341,6 +341,7 @@
     if (state.isDead) ctx.restore();
   }
 
+  // ✅ Phase 4 export — marble only
   globalScope.RollingMarble = {
     attach, reset, update, render, hopOnce,
     setInput, setDriveMode, isDriveMode, getSnapshot,
