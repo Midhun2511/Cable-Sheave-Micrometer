@@ -252,7 +252,7 @@ body {
 }
 
 /* --------------------------------------------------------------------------
-   Bottom-left Gameplay Calibration Dock
+   Bottom-left Gameplay Calibration Dock (compact single-row bar)
    -------------------------------------------------------------------------- */
 .calibration-dock {
   position: absolute;
@@ -260,23 +260,25 @@ body {
   bottom: clamp(6px, 1vw, 10px);
   z-index: 5;
   display: flex;
-  flex-direction: column;
-  gap: calc(var(--u) * 0.42);
-  width: clamp(220px, 23vw, 304px);
-  padding: calc(var(--u) * 0.58) calc(var(--u) * 0.78);
-  background: rgba(10, 18, 28, 0.82);
+  flex-direction: row;
+  align-items: center;
+  gap: calc(var(--u) * 0.72);
+  width: auto;
+  max-width: calc(100% - 420px);
+  padding: calc(var(--u) * 0.42) calc(var(--u) * 0.72);
+  background: rgba(10, 18, 28, 0.84);
   border: 1px solid var(--panel-border);
-  border-radius: 10px;
+  border-radius: 9px;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
 }
 
 .dock-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: calc(var(--u) * 0.6);
 }
 
 .dock-tower-info {
@@ -290,15 +292,15 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 30px;
-  height: 28px;
+  min-width: 28px;
+  height: 26px;
   padding: 0 6px;
   border-radius: 6px;
   background: rgba(245, 158, 11, 0.22);
   border: 1px solid rgba(245, 158, 11, 0.65);
   color: #fde68a;
   font-family: "Consolas", "Cascadia Code", monospace;
-  font-size: clamp(10px, 0.95vw, 12px);
+  font-size: clamp(10px, 0.9vw, 12px);
   font-weight: 700;
 }
 
@@ -311,17 +313,18 @@ body {
 .dock-tower-meta {
   display: flex;
   flex-direction: column;
-  line-height: 1.2;
+  line-height: 1.18;
+  white-space: nowrap;
 }
 
 .dock-offset {
   font-family: "Consolas", "Cascadia Code", monospace;
-  font-size: clamp(10px, 0.92vw, 12px);
+  font-size: clamp(9.5px, 0.86vw, 11.5px);
   color: var(--text-primary);
 }
 
 .dock-status {
-  font-size: clamp(9px, 0.8vw, 11px);
+  font-size: clamp(8.5px, 0.75vw, 10.5px);
   color: var(--text-muted);
 }
 
@@ -332,18 +335,18 @@ body {
 .dock-nudge-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .dock-mini-btn {
   appearance: none;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 5px;
   border: 1px solid rgba(148, 184, 218, 0.3);
   background: rgba(23, 39, 58, 0.9);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: 10px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -365,16 +368,17 @@ body {
   appearance: none;
   position: relative;
   overflow: hidden;
-  width: 100%;
-  padding: clamp(6px, 0.65vw, 8px) 10px;
+  width: auto;
+  white-space: nowrap;
+  padding: clamp(5px, 0.55vw, 7px) 10px;
   border-radius: 7px;
   border: 1px solid rgba(148, 163, 184, 0.28);
   background: rgba(30, 41, 59, 0.75);
   color: #94a3b8;
   font-family: "Consolas", "Cascadia Code", monospace;
-  font-size: clamp(10px, 0.88vw, 12px);
+  font-size: clamp(9.5px, 0.84vw, 11.5px);
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   cursor: not-allowed;
   transition: all 0.2s ease;
 }
@@ -1186,15 +1190,15 @@ kbd {
 .settings-list {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--u) * 0.65);
+  gap: calc(var(--u) * 0.48);
 }
 
 .setting-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: calc(var(--u) * 1.2);
-  padding: calc(var(--u) * 0.72) calc(var(--u) * 1);
+  gap: calc(var(--u) * 1.1);
+  padding: calc(var(--u) * 0.56) calc(var(--u) * 0.92);
   border-radius: calc(var(--u) * 0.65);
   background: rgba(17, 31, 48, 0.85);
   border: 1px solid rgba(148, 184, 218, 0.2);

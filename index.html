@@ -32,7 +32,7 @@
           aria-label="Game Controls and Level Switcher"
         >
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 2</span>
+            <span class="phase-badge">PHASE 3</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">
@@ -331,7 +331,7 @@
                   <li><kbd>Drag Saddle</kbd> / <kbd>&#9650;</kbd> <kbd>&#9660;</kbd> <span>Fine-tune height with mouse</span></li>
                   <li><kbd>Enter</kbd> <span>Dispatch tram when all towers align</span></li>
                   <li><kbd>Space</kbd> / <kbd>P</kbd> / <kbd>Esc</kbd> <span>Open or resume Pause Menu</span></li>
-                  <li><kbd>R</kbd> / <kbd>H</kbd> <span>Reset active level / Toggle Telemetry</span></li>
+                  <li><kbd>R</kbd> / <kbd>H</kbd> / <kbd>C</kbd> <span>Reset / Telemetry / Collider Bounds</span></li>
                   <li><kbd>1</kbd>&ndash;<kbd>5</kbd> <span>Switch between unlocked sectors</span></li>
                 </ul>
               </article>
@@ -426,6 +426,17 @@
                 </div>
                 <label class="toggle-switch">
                   <input type="checkbox" id="setting-crosshair" checked />
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <strong>Collision Bounds Overlay</strong>
+                  <small>Draw physics collider boxes for platforms, bridges, towers &amp; terrain (C)</small>
+                </div>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="setting-colliders" />
                   <span class="toggle-slider"></span>
                 </label>
               </div>

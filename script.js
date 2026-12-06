@@ -1,15 +1,17 @@
 /**
  * script.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Phase 1 + Phase 2 Core Engine
+ * Cable-Sheave Calibration Challenge — Phase 1 + Phase 2 + Phase 3 Core Engine
  *
  * Responsibilities:
- *  1. Responsive HTML5 Canvas setup (fixed 1280 x 720 logical space, HiDPI aware)
- *  2. JavaScript state-driven screen navigation (Main Menu, Level Selection,
+ *  1. Responsive single-screen 1280x720 HTML5 Canvas with HiDPI scaling
+ *  2. JS state-driven screen navigation (Main Menu, Level Selection,
  *     Instructions, Settings, Gameplay, Pause Menu, Level Complete, Exit)
  *  3. Sequential level locking & saved progression across 5 mountain sectors
- *  4. Framerate-independent game loop with live animated tramway scenery
- *  5. Preserved Phase 1 tower selection, sheave adjustment, telemetry, & controls
+ *  4. Multi-layer cached Mountain Tramway Environment (offscreen layer buffers,
+ *     5 unique level themes, clouds, weather particles, suspended platforms,
+ *     narrow bridges, supporting towers, and aerial tramway cables)
+ *  5. Standardized 2D collision descriptors & query utilities for all objects
  */
 
 (function initializeGame(globalScope) {
@@ -23,10 +25,11 @@
     LOGICAL_HEIGHT: 720,
     MAX_DELTA_SECONDS: 0.05,
     TOWER_HIT_RADIUS: 44,
-    TOWER_ADJUST_SPEED: 48, // logical px per second when adjusting saddle
+    TOWER_ADJUST_SPEED: 48,
     MIN_LEVEL_ARCHITECTURE: 5,
-    DISPATCH_SPEED: 0.42, // full-route progress per second during completion run
+    DISPATCH_SPEED: 0.42,
     MENU_TRAM_SPEED: 0.055,
+    MAX_WEATHER_PARTICLES: 90,
     STORAGE_PROGRESS_KEY: "csc_challenge_progress_v1",
     STORAGE_SETTINGS_KEY: "csc_challenge_settings_v1"
   };
@@ -47,6 +50,7 @@
     volume: 0.6,
     showTelemetryDefault: true,
     showCrosshair: true,
+    showColliders: false,
     reducedMotion: false
   });
 
@@ -108,6 +112,7 @@
   const settingVolumeValue = document.getElementById("setting-volume-value");
   const settingTelemetry = document.getElementById("setting-telemetry");
   const settingCrosshair = document.getElementById("setting-crosshair");
+  const settingColliders = document.getElementById("setting-colliders");
   const settingReducedMotion = document.getElementById("setting-reduced-motion");
   const settingResetProgress = document.getElementById("setting-reset-progress");
 
@@ -148,11 +153,24 @@
     ? globalScope.GAME_LEVELS
     : [];
 
+  const LevelUtils = globalScope.LevelUtils || {};
   const getTerrainYAt =
-    globalScope.LevelUtils && typeof globalScope.LevelUtils.getTerrainYAt === "function"
-      ? globalScope.LevelUtils.getTerrainYAt
+    typeof LevelUtils.getTerrainYAt === "function"
+      ? LevelUtils.getTerrainYAt
       : function fallbackTerrainY() {
           return 540;
+        };
+  const getTerrainNormalAt =
+    typeof LevelUtils.getTerrainNormalAt === "function"
+      ? LevelUtils.getTerrainNormalAt
+      : function fallbackNormal() {
+          return { nx: 0, ny: -1, slopeAngle: 0 };
+        };
+  const getBridgeYAt =
+    typeof LevelUtils.getBridgeYAt === "function"
+      ? LevelUtils.getBridgeYAt
+      : function fallbackBridgeY() {
+          return null;
         };
 
   // ---------------------------------------------------------------------------
@@ -261,11 +279,6 @@
     }
   }
 
-  /**
-   * Builds initial or restored level progress while enforcing sequential locks:
-   * Level 1 starts unlocked; each subsequent level unlocks only when the
-   * preceding level has been completed.
-   */
   function buildLevelProgress(savedEntries) {
     const entries = Array.isArray(savedEntries) ? savedEntries : [];
     const progress = LEVEL_CATALOG.map((lvl, idx) => {
@@ -274,7 +287,10 @@
         levelId: lvl.id,
         unlocked: idx === 0,
         completed: Boolean(saved.completed),
-        bestAccuracyPct: typeof saved.bestAccuracyPct === "number" ? clamp(saved.bestAccuracyPct, 0, 100) : 0,
+        bestAccuracyPct:
+          typeof saved.bestAccuracyPct === "number"
+            ? clamp(saved.bestAccuracyPct, 0, 100)
+            : 0,
         attempts: typeof saved.attempts === "number" ? Math.max(0, saved.attempts) : 0
       };
     });
@@ -292,8 +308,14 @@
       return { ...DEFAULT_SETTINGS };
     }
     return {
-      sfxEnabled: typeof saved.sfxEnabled === "boolean" ? saved.sfxEnabled : DEFAULT_SETTINGS.sfxEnabled,
-      volume: typeof saved.volume === "number" ? clamp(saved.volume, 0, 1) : DEFAULT_SETTINGS.volume,
+      sfxEnabled:
+        typeof saved.sfxEnabled === "boolean"
+          ? saved.sfxEnabled
+          : DEFAULT_SETTINGS.sfxEnabled,
+      volume:
+        typeof saved.volume === "number"
+          ? clamp(saved.volume, 0, 1)
+          : DEFAULT_SETTINGS.volume,
       showTelemetryDefault:
         typeof saved.showTelemetryDefault === "boolean"
           ? saved.showTelemetryDefault
@@ -302,6 +324,10 @@
         typeof saved.showCrosshair === "boolean"
           ? saved.showCrosshair
           : DEFAULT_SETTINGS.showCrosshair,
+      showColliders:
+        typeof saved.showColliders === "boolean"
+          ? saved.showColliders
+          : DEFAULT_SETTINGS.showColliders,
       reducedMotion:
         typeof saved.reducedMotion === "boolean"
           ? saved.reducedMotion
@@ -317,33 +343,49 @@
     writeStorageJson(CONFIG.STORAGE_PROGRESS_KEY, gameState.levelProgress);
   }
 
-  /**
-   * Generates initial drifting clouds for the mountain sky.
-   * @returns {Array<{x: number, y: number, scale: number, speed: number, alpha: number}>}
-   */
-  function createInitialClouds() {
-    return [
+  function createInitialClouds(count) {
+    const presets = [
       { x: 140, y: 112, scale: 1.05, speed: 9.5, alpha: 0.72 },
-      { x: 470, y: 84, scale: 0.8, speed: 6.5, alpha: 0.58 },
+      { x: 470, y: 84, scale: 0.82, speed: 6.5, alpha: 0.58 },
       { x: 820, y: 138, scale: 1.2, speed: 11.0, alpha: 0.68 },
-      { x: 1130, y: 95, scale: 0.9, speed: 7.8, alpha: 0.62 }
+      { x: 1130, y: 95, scale: 0.9, speed: 7.8, alpha: 0.62 },
+      { x: 310, y: 165, scale: 0.74, speed: 8.2, alpha: 0.5 },
+      { x: 960, y: 74, scale: 0.96, speed: 10.4, alpha: 0.56 }
     ];
+    const targetCount = clamp(count || 4, 1, presets.length);
+    return presets.slice(0, targetCount).map((c) => ({ ...c }));
+  }
+
+  function createWeatherParticlePool() {
+    const pool = new Array(CONFIG.MAX_WEATHER_PARTICLES);
+    for (let i = 0; i < CONFIG.MAX_WEATHER_PARTICLES; i += 1) {
+      pool[i] = {
+        x: ((i * 197) % CONFIG.LOGICAL_WIDTH),
+        y: ((i * 113) % CONFIG.LOGICAL_HEIGHT),
+        speedScale: 0.75 + ((i * 31) % 50) / 100,
+        size: 1.4 + ((i * 17) % 24) / 10,
+        alpha: 0.28 + ((i * 23) % 45) / 100
+      };
+    }
+    return pool;
   }
 
   /**
-   * Builds a mutable runtime copy of a level blueprint so resets never mutate
-   * the static data inside levels/levels.js.
+   * Builds a mutable runtime copy of a level blueprint including grounded
+   * towers, suspended platforms, narrow bridges, environmental props, and
+   * collision descriptors.
    *
    * @param {number} levelIndex
    * @returns {object}
    */
   function createLevelRuntime(levelIndex) {
     const blueprint = LEVEL_CATALOG[levelIndex] || LEVEL_CATALOG[0];
-    const baseTerrainY = getTerrainYAt(blueprint.terrainPoints, blueprint.stations.base.x);
-    const summitTerrainY = getTerrainYAt(blueprint.terrainPoints, blueprint.stations.summit.x);
+    const terrain = blueprint.terrainPoints.map((pt) => ({ ...pt }));
+    const baseTerrainY = getTerrainYAt(terrain, blueprint.stations.base.x);
+    const summitTerrainY = getTerrainYAt(terrain, blueprint.stations.summit.x);
 
     const towers = blueprint.towers.map((tower) => {
-      const groundY = getTerrainYAt(blueprint.terrainPoints, tower.x);
+      const groundY = getTerrainYAt(terrain, tower.x);
       return {
         id: tower.id,
         x: tower.x,
@@ -361,7 +403,65 @@
       };
     });
 
-    return {
+    const bridges = (blueprint.bridges || []).map((b) => {
+      const groundY1 = getTerrainYAt(terrain, b.x1);
+      const groundY2 = getTerrainYAt(terrain, b.x2);
+      const y1 = typeof b.fixedY1 === "number" ? b.fixedY1 : groundY1 + (b.y1Offset || -16);
+      const y2 = typeof b.fixedY2 === "number" ? b.fixedY2 : groundY2 + (b.y2Offset || -16);
+      const minY = Math.min(y1, y2);
+      const maxY = Math.max(y1, y2) + (b.sag || 0);
+      return {
+        ...b,
+        groundY1,
+        groundY2,
+        y1,
+        y2,
+        swayY: 0,
+        collider: {
+          id: b.id,
+          kind: "narrow-bridge",
+          x: b.x1,
+          y: minY,
+          width: b.x2 - b.x1,
+          height: Math.max(10, maxY - minY + 10),
+          collidable: b.collidable !== false
+        }
+      };
+    });
+
+    const platforms = (blueprint.platforms || []).map((p) => {
+      const terrainAnchorY = getTerrainYAt(terrain, p.anchorX || p.x);
+      return {
+        ...p,
+        baseX: p.x,
+        baseY: p.y,
+        currentX: p.x,
+        currentY: p.y,
+        swayY: 0,
+        resolvedAnchorY: typeof p.anchorY === "number" ? p.anchorY : terrainAnchorY,
+        collider: {
+          id: p.id,
+          kind: "suspended-platform",
+          x: p.x - p.width * 0.5,
+          y: p.y,
+          width: p.width,
+          height: p.height,
+          collidable: p.collidable !== false
+        }
+      };
+    });
+
+    const sceneryProps = (blueprint.sceneryProps || []).map((prop) => {
+      const groundY = getTerrainYAt(terrain, prop.x);
+      const normal = getTerrainNormalAt(terrain, prop.x);
+      return {
+        ...prop,
+        y: groundY,
+        slopeAngle: normal.slopeAngle
+      };
+    });
+
+    const runtimeLevel = {
       id: blueprint.id,
       code: blueprint.code,
       name: blueprint.name,
@@ -369,7 +469,7 @@
       difficulty: blueprint.difficulty,
       parTimeSeconds: blueprint.parTimeSeconds,
       environment: { ...blueprint.environment },
-      terrainPoints: blueprint.terrainPoints.map((pt) => ({ ...pt })),
+      terrainPoints: terrain,
       stations: {
         base: {
           ...blueprint.stations.base,
@@ -385,54 +485,73 @@
         }
       },
       towers,
+      bridges,
+      platforms,
+      sceneryProps,
       cable: {
         ...blueprint.cable,
         currentTensionKN: blueprint.cable.baseTensionKN
       },
-      objectives: { ...blueprint.objectives }
+      objectives: { ...blueprint.objectives },
+      colliders: {
+        terrain: null,
+        stations: [],
+        towers: [],
+        sheaves: [],
+        bridges: [],
+        platforms: [],
+        cables: [],
+        props: [],
+        tram: null
+      }
     };
+
+    syncLevelColliders(runtimeLevel, null);
+    return runtimeLevel;
   }
 
   /**
-   * Creates the central gameState object for Phase 1 & Phase 2 screen states.
+   * Creates the central gameState object for Phase 1, 2 & 3.
    */
   function createInitialGameState() {
     const totalLevels = LEVEL_CATALOG.length;
     const settings = loadSavedSettings();
     const savedProgress = readStorageJson(CONFIG.STORAGE_PROGRESS_KEY);
     const levelProgress = buildLevelProgress(savedProgress);
+    const initialLevel = totalLevels > 0 ? createLevelRuntime(0) : null;
+    const cloudCount = initialLevel ? initialLevel.environment.cloudCount : 4;
 
     return {
-      phase: "PHASE_2_NAVIGATION",
+      phase: "PHASE_3_ENVIRONMENT",
       screen: SCREENS.MAIN_MENU,
       returnScreen: SCREENS.MAIN_MENU,
-      status: "MENU", // "MENU" | "ACTIVE" | "PAUSED"
+      status: "MENU",
       isPaused: false,
 
-      // Level progression architecture (preserved for 5+ playable levels)
       currentLevelIndex: 0,
       previewLevelIndex: null,
       totalLevels,
       architectureValid: totalLevels >= CONFIG.MIN_LEVEL_ARCHITECTURE,
       levelProgress,
-      activeLevel: totalLevels > 0 ? createLevelRuntime(0) : null,
+      activeLevel: initialLevel,
       previewLevel: null,
       levelTimerSeconds: 0,
       lastCompletionStats: null,
 
-      // Calibration & simulation state
       selectedTowerIndex: 0,
       wasAllAligned: false,
       tram: {
-        spanProgress: 0.42, // Positioned cleanly on the lower span in Phase 1
+        spanProgress: 0.42,
         menuProgress: 0.72,
         menuDirection: 1,
         isDispatching: false,
         dispatchProgress: 0,
-        swayAngle: 0
+        swayAngle: 0,
+        worldX: 0,
+        worldY: 0,
+        cableAngle: 0
       },
 
-      // Timing & loop telemetry
       time: {
         elapsed: 0,
         delta: 0,
@@ -443,7 +562,6 @@
         fpsFrames: 0
       },
 
-      // Responsive canvas scaling info
       viewport: {
         cssWidth: CONFIG.LOGICAL_WIDTH,
         cssHeight: CONFIG.LOGICAL_HEIGHT,
@@ -452,7 +570,6 @@
         scaleY: 1
       },
 
-      // Keyboard & mouse input state
       input: {
         keys: Object.create(null),
         lastKeyPressed: "None",
@@ -475,13 +592,13 @@
         }
       },
 
-      // Ambient scenery state
       scenery: {
-        clouds: createInitialClouds(),
+        clouds: createInitialClouds(cloudCount),
+        weatherPool: createWeatherParticlePool(),
+        activeWeatherCount: initialLevel ? initialLevel.environment.particleCount || 0 : 0,
         wheelAngle: 0
       },
 
-      // Settings & UI flags
       settings,
       ui: {
         showTelemetry: settings.showTelemetryDefault,
@@ -497,7 +614,382 @@
   const gameState = createInitialGameState();
 
   // ---------------------------------------------------------------------------
-  // 4. Level Progression, Alignment & Screen Navigation State Machine
+  // 4. Collision Compatibility System (All Environment & Tramway Objects)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Updates standardized collision geometry across all world objects in a level.
+   * Ensures terrain, stations, towers, sheave saddles, suspended platforms,
+   * narrow bridges, cables, boulders/beacons, and the tram cabin stay synced.
+   */
+  function syncLevelColliders(level, tramState) {
+    if (!level) {
+      return;
+    }
+
+    const col = level.colliders;
+    const pts = level.terrainPoints;
+    let minTerrainY = CONFIG.LOGICAL_HEIGHT;
+    for (let i = 0; i < pts.length; i += 1) {
+      if (pts[i].y < minTerrainY) {
+        minTerrainY = pts[i].y;
+      }
+    }
+
+    col.terrain = {
+      id: "terrain-surface",
+      kind: "terrain-polyline",
+      points: pts,
+      bounds: {
+        x: 0,
+        y: minTerrainY,
+        width: CONFIG.LOGICAL_WIDTH,
+        height: CONFIG.LOGICAL_HEIGHT - minTerrainY
+      }
+    };
+
+    const base = level.stations.base;
+    const summit = level.stations.summit;
+    col.stations = [
+      {
+        id: "station-base",
+        kind: "station",
+        x: base.x - base.width * 0.5 - 8,
+        y: base.groundY - base.height,
+        width: base.width + 16,
+        height: base.height + 6,
+        bullwheel: { x: base.bullwheelX, y: base.bullwheelY, radius: base.bullwheelRadius }
+      },
+      {
+        id: "station-summit",
+        kind: "station",
+        x: summit.x - summit.width * 0.5 - 8,
+        y: summit.groundY - summit.height,
+        width: summit.width + 16,
+        height: summit.height + 6,
+        bullwheel: { x: summit.bullwheelX, y: summit.bullwheelY, radius: summit.bullwheelRadius }
+      }
+    ];
+
+    col.towers = [];
+    col.sheaves = [];
+    level.towers.forEach((tower) => {
+      const saddleY = tower.baseTopY + tower.offsetY;
+      const beamSpan = (tower.sheaveCount - 1) * (tower.sheaveRadius * 2.15);
+      const beamWidth = Math.max(34, beamSpan + 18);
+
+      col.towers.push({
+        id: `${tower.id}-structure`,
+        towerId: tower.id,
+        kind: "tower-structure",
+        x: tower.x - 24,
+        y: tower.baseTopY,
+        width: 48,
+        height: tower.height + 6
+      });
+
+      col.sheaves.push({
+        id: `${tower.id}-saddle`,
+        towerId: tower.id,
+        kind: "sheave-saddle",
+        x: tower.x - beamWidth * 0.5,
+        y: saddleY - tower.sheaveRadius * 2,
+        width: beamWidth,
+        height: tower.sheaveRadius * 2 + 6
+      });
+    });
+
+    col.bridges = (level.bridges || []).map((bridge) => {
+      const minY = Math.min(bridge.y1, bridge.y2) + bridge.swayY;
+      const maxY = Math.max(bridge.y1, bridge.y2) + (bridge.sag || 0) + bridge.swayY;
+      bridge.collider.x = bridge.x1;
+      bridge.collider.y = minY - 4;
+      bridge.collider.width = bridge.x2 - bridge.x1;
+      bridge.collider.height = Math.max(12, maxY - minY + 12);
+      bridge.collider.swayY = bridge.swayY;
+      bridge.collider.bridgeRef = bridge;
+      return bridge.collider;
+    });
+
+    col.platforms = (level.platforms || []).map((plat) => {
+      plat.collider.x = plat.currentX - plat.width * 0.5;
+      plat.collider.y = plat.currentY;
+      plat.collider.width = plat.width;
+      plat.collider.height = plat.height;
+      return plat.collider;
+    });
+
+    col.props = [];
+    (level.sceneryProps || []).forEach((prop) => {
+      if (!prop.collidable) {
+        return;
+      }
+      if (prop.kind === "boulder") {
+        const r = prop.radius || 12;
+        col.props.push({
+          id: prop.id,
+          kind: "obstacle-boulder",
+          shape: "circle",
+          x: prop.x - r,
+          y: prop.y - r * 1.3,
+          width: r * 2,
+          height: r * 1.4,
+          cx: prop.x,
+          cy: prop.y - r * 0.55,
+          radius: r
+        });
+      } else if (prop.kind === "beacon") {
+        const h = prop.height || 26;
+        col.props.push({
+          id: prop.id,
+          kind: "obstacle-beacon",
+          shape: "aabb",
+          x: prop.x - 6,
+          y: prop.y - h,
+          width: 12,
+          height: h
+        });
+      }
+    });
+
+    const anchors = getCableAnchors(level);
+    col.cables = buildCableSpans(anchors, level.cable.sagFactor).map((span, idx) => ({
+      id: `cable-span-${idx}`,
+      kind: "cable-span",
+      spanIndex: idx,
+      p0: span.p0,
+      ctrl: span.ctrl,
+      p2: span.p2
+    }));
+
+    if (tramState && tramState.worldX > 0) {
+      col.tram = {
+        id: "tram-cabin",
+        kind: "tram",
+        x: tramState.worldX - 24,
+        y: tramState.worldY - 6,
+        width: 48,
+        height: 64,
+        cx: tramState.worldX,
+        cy: tramState.worldY + 36,
+        radius: 25
+      };
+    }
+  }
+
+  const CollisionSystem = {
+    aabbIntersects(a, b) {
+      return (
+        a.x < b.x + b.width &&
+        a.x + a.width > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.height > b.y
+      );
+    },
+    pointInAabb(px, py, box) {
+      return (
+        px >= box.x &&
+        px <= box.x + box.width &&
+        py >= box.y &&
+        py <= box.y + box.height
+      );
+    },
+    circleIntersectsAabb(circle, box) {
+      const closestX = clamp(circle.cx, box.x, box.x + box.width);
+      const closestY = clamp(circle.cy, box.y, box.y + box.height);
+      const dx = circle.cx - closestX;
+      const dy = circle.cy - closestY;
+      return dx * dx + dy * dy <= circle.radius * circle.radius;
+    },
+    circleIntersectsCircle(c1, c2) {
+      const dx = c1.cx - c2.cx;
+      const dy = c1.cy - c2.cy;
+      const rSum = c1.radius + c2.radius;
+      return dx * dx + dy * dy <= rSum * rSum;
+    },
+    getTerrainYAt(x) {
+      const level = gameState.activeLevel;
+      return level ? getTerrainYAt(level.terrainPoints, x) : 600;
+    },
+    getTerrainNormalAt(x) {
+      const level = gameState.activeLevel;
+      return level ? getTerrainNormalAt(level.terrainPoints, x) : { nx: 0, ny: -1, slopeAngle: 0 };
+    },
+    getBridgeYAt(bridge, x) {
+      return getBridgeYAt(bridge, x, bridge ? bridge.swayY : 0);
+    },
+    getWorldColliders(targetLevel) {
+      const level = targetLevel || gameState.activeLevel;
+      if (!level) {
+        return [];
+      }
+      const c = level.colliders;
+      const list = [
+        ...c.stations,
+        ...c.towers,
+        ...c.sheaves,
+        ...c.platforms,
+        ...c.bridges,
+        ...c.props
+      ];
+      if (c.tram) {
+        list.push(c.tram);
+      }
+      return list;
+    },
+    queryPoint(x, y, targetLevel) {
+      const level = targetLevel || gameState.activeLevel;
+      if (!level) {
+        return [];
+      }
+      const hits = [];
+      const terrainY = getTerrainYAt(level.terrainPoints, x);
+      if (y >= terrainY) {
+        hits.push(level.colliders.terrain);
+      }
+      CollisionSystem.getWorldColliders(level).forEach((item) => {
+        if (item.kind === "narrow-bridge" && item.bridgeRef) {
+          const deckY = getBridgeYAt(item.bridgeRef, x, item.swayY || 0);
+          if (deckY !== null && Math.abs(y - deckY) <= 8) {
+            hits.push(item);
+          }
+        } else if (CollisionSystem.pointInAabb(x, y, item)) {
+          hits.push(item);
+        }
+      });
+      return hits;
+    },
+    checkBoxCollision(box, targetLevel) {
+      const level = targetLevel || gameState.activeLevel;
+      if (!level) {
+        return [];
+      }
+      const hits = [];
+      const samples = [box.x, box.x + box.width * 0.5, box.x + box.width];
+      for (let i = 0; i < samples.length; i += 1) {
+        const ty = getTerrainYAt(level.terrainPoints, samples[i]);
+        if (box.y + box.height >= ty) {
+          hits.push(level.colliders.terrain);
+          break;
+        }
+      }
+      CollisionSystem.getWorldColliders(level).forEach((item) => {
+        if (item.kind === "narrow-bridge" && item.bridgeRef) {
+          const centerX = clamp(
+            box.x + box.width * 0.5,
+            item.bridgeRef.x1,
+            item.bridgeRef.x2
+          );
+          if (box.x + box.width >= item.bridgeRef.x1 && box.x <= item.bridgeRef.x2) {
+            const deckY = getBridgeYAt(item.bridgeRef, centerX, item.swayY || 0);
+            if (deckY !== null && box.y + box.height >= deckY - 3 && box.y <= deckY + 8) {
+              hits.push(item);
+            }
+          }
+        } else if (CollisionSystem.aabbIntersects(box, item)) {
+          hits.push(item);
+        }
+      });
+      return hits;
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // 5. Offscreen Multi-Layer Rendering Cache (Phase 3 Canvas Optimization)
+  // ---------------------------------------------------------------------------
+  const LayerCache = (function createLayerCache() {
+    let farCanvas = null;
+    let farCtx = null;
+    let midGroundCanvas = null;
+    let midGroundCtx = null;
+    let lastKey = "";
+
+    function createOffscreenBuffer(w, h) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      return c;
+    }
+
+    function ensureBuffers(w, h) {
+      if (!farCanvas) {
+        farCanvas = createOffscreenBuffer(w, h);
+        farCtx = farCanvas.getContext("2d");
+      } else if (farCanvas.width !== w || farCanvas.height !== h) {
+        farCanvas.width = w;
+        farCanvas.height = h;
+      }
+
+      if (!midGroundCanvas) {
+        midGroundCanvas = createOffscreenBuffer(w, h);
+        midGroundCtx = midGroundCanvas.getContext("2d");
+      } else if (midGroundCanvas.width !== w || midGroundCanvas.height !== h) {
+        midGroundCanvas.width = w;
+        midGroundCanvas.height = h;
+      }
+
+      return Boolean(farCtx && midGroundCtx);
+    }
+
+    function invalidate() {
+      lastKey = "";
+    }
+
+    function ensureBaked(level) {
+      if (!level) {
+        return false;
+      }
+      const w = canvas.width;
+      const h = canvas.height;
+      const key = `${level.id}:${w}x${h}`;
+      if (key === lastKey && farCanvas && midGroundCanvas) {
+        return true;
+      }
+
+      if (!ensureBuffers(w, h)) {
+        return false;
+      }
+
+      const sx = gameState.viewport.scaleX || 1;
+      const sy = gameState.viewport.scaleY || 1;
+
+      // Bake Layer 1: Sky + Sun/Moon + Distant Peaks + Snow Caps + Mid-Far Ridge
+      farCtx.setTransform(sx, 0, 0, sy, 0, 0);
+      farCtx.clearRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+      paintSkyAndSun(farCtx, level);
+      paintDistantPeaks(farCtx, level);
+      paintMidFarRidge(farCtx, level);
+
+      // Bake Layer 2: Midground Pine Ridge + Mist + Foreground Terrain + Static Props
+      midGroundCtx.setTransform(sx, 0, 0, sy, 0, 0);
+      midGroundCtx.clearRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+      paintMidgroundRidge(midGroundCtx, level);
+      paintAtmosphericMist(midGroundCtx, level);
+      paintForegroundTerrain(midGroundCtx, level);
+      paintStaticSceneryProps(midGroundCtx, level);
+
+      lastKey = key;
+      return true;
+    }
+
+    function getFarCanvas() {
+      return farCanvas;
+    }
+
+    function getMidGroundCanvas() {
+      return midGroundCanvas;
+    }
+
+    return {
+      ensureBaked,
+      invalidate,
+      getFarCanvas,
+      getMidGroundCanvas
+    };
+  })();
+
+  // ---------------------------------------------------------------------------
+  // 6. Level Progression, Alignment & Screen Navigation State Machine
   // ---------------------------------------------------------------------------
 
   function isLevelUnlocked(levelIndex) {
@@ -512,7 +1004,6 @@
     if (nextUnfinished !== -1) {
       return nextUnfinished;
     }
-    // If all unlocked levels are completed, continue from the highest unlocked
     for (let i = gameState.levelProgress.length - 1; i >= 0; i -= 1) {
       if (gameState.levelProgress[i].unlocked) {
         return i;
@@ -555,9 +1046,6 @@
     };
   }
 
-  /**
-   * Displays a non-blocking feedback toast banner.
-   */
   function showToast(message, variant) {
     if (!toastBanner) {
       return;
@@ -581,11 +1069,6 @@
     }, 2600);
   }
 
-  /**
-   * Transitions between JavaScript screen states and synchronizes all overlays.
-   * @param {string} targetScreen One of SCREENS.*
-   * @param {object} [options]
-   */
   function navigateTo(targetScreen, options = {}) {
     if (!Object.prototype.hasOwnProperty.call(SCREENS, targetScreen)) {
       return;
@@ -597,7 +1080,8 @@
       previousScreen !== SCREENS.INSTRUCTIONS &&
       previousScreen !== SCREENS.SETTINGS
     ) {
-      gameState.returnScreen = previousScreen === SCREENS.PAUSED ? SCREENS.PAUSED : SCREENS.MAIN_MENU;
+      gameState.returnScreen =
+        previousScreen === SCREENS.PAUSED ? SCREENS.PAUSED : SCREENS.MAIN_MENU;
     }
 
     gameState.screen = targetScreen;
@@ -634,13 +1118,23 @@
     syncCalibrationDock();
   }
 
+  function syncSceneryForLevel(level) {
+    if (!level) {
+      return;
+    }
+    const env = level.environment || {};
+    gameState.scenery.clouds = createInitialClouds(env.cloudCount || 4);
+    gameState.scenery.activeWeatherCount = clamp(
+      env.particleCount || 0,
+      0,
+      CONFIG.MAX_WEATHER_PARTICLES
+    );
+    LayerCache.invalidate();
+  }
+
   /**
    * Loads a level by zero-based index and resets level-specific state.
-   * Respects sequential level locking unless options.bypassLock is explicitly true.
-   *
-   * @param {number} levelIndex
-   * @param {object} [options]
-   * @returns {boolean}
+   * Respects sequential level locking unless options.bypassLock is true.
    */
   function loadLevel(levelIndex, options = {}) {
     if (levelIndex < 0 || levelIndex >= LEVEL_CATALOG.length) {
@@ -668,6 +1162,8 @@
     gameState.tram.dispatchProgress = 0;
     gameState.tram.swayAngle = 0;
 
+    syncSceneryForLevel(gameState.activeLevel);
+
     if (options.countAttempt && gameState.levelProgress[levelIndex]) {
       gameState.levelProgress[levelIndex].attempts += 1;
       saveProgress();
@@ -678,11 +1174,6 @@
     return true;
   }
 
-  /**
-   * Loads an unlocked level and transitions directly into gameplay.
-   * @param {number} levelIndex
-   * @returns {boolean}
-   */
   function startLevel(levelIndex) {
     const loaded = loadLevel(levelIndex, { countAttempt: true });
     if (!loaded) {
@@ -692,19 +1183,16 @@
     return true;
   }
 
-  /**
-   * Resets the current level to its initial blueprint values.
-   */
   function resetCurrentLevel() {
     loadLevel(gameState.currentLevelIndex, { bypassLock: true });
-    if (gameState.screen === SCREENS.PAUSED || gameState.screen === SCREENS.LEVEL_COMPLETE) {
+    if (
+      gameState.screen === SCREENS.PAUSED ||
+      gameState.screen === SCREENS.LEVEL_COMPLETE
+    ) {
       navigateTo(SCREENS.PLAYING);
     }
   }
 
-  /**
-   * Toggles between active gameplay and the working pause menu.
-   */
   function togglePause() {
     if (gameState.screen === SCREENS.PLAYING) {
       AudioFX.play("pause");
@@ -716,23 +1204,16 @@
       navigateTo(SCREENS.PLAYING);
       return;
     }
-    // Fallback compatibility if called externally during non-gameplay states
     gameState.isPaused = !gameState.isPaused;
     gameState.status = gameState.isPaused ? "PAUSED" : "ACTIVE";
     syncDomHud();
   }
 
-  /**
-   * Toggles the on-canvas Phase 1 telemetry panel.
-   */
   function toggleTelemetry() {
     gameState.ui.showTelemetry = !gameState.ui.showTelemetry;
     syncDomHud();
   }
 
-  /**
-   * Starts the tramway completion dispatch animation once all towers are aligned.
-   */
   function dispatchTram() {
     const level = gameState.activeLevel;
     if (!level || gameState.screen !== SCREENS.PLAYING || gameState.tram.isDispatching) {
@@ -753,9 +1234,6 @@
     syncCalibrationDock();
   }
 
-  /**
-   * Marks the active level completed, unlocks the next level, and opens Level Complete.
-   */
   function completeCurrentLevel() {
     const idx = gameState.currentLevelIndex;
     const level = gameState.activeLevel;
@@ -816,7 +1294,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 5. DOM UI Synchronization & Screen Renderers
+  // 7. DOM UI Synchronization & Screen Renderers
   // ---------------------------------------------------------------------------
 
   function syncScreenUi() {
@@ -966,7 +1444,7 @@
         <div class="level-specs">
           <span>${level.towers.length} ${level.towers.length === 1 ? "Pylon" : "Pylons"}</span>
           <span>Wind ${level.environment.windSpeedMs.toFixed(1)} m/s</span>
-          <span>Tol &plusmn;${level.towers[0].toleranceY} px</span>
+          <span>${level.environment.themeName || level.difficulty}</span>
         </div>
         <div class="level-card-footer">
           <span>${footerLeft}</span>
@@ -979,6 +1457,7 @@
           AudioFX.play("hover");
           gameState.previewLevelIndex = idx;
           gameState.previewLevel = createLevelRuntime(idx);
+          syncSceneryForLevel(gameState.previewLevel);
         }
       });
 
@@ -986,6 +1465,7 @@
         if (gameState.previewLevelIndex === idx) {
           gameState.previewLevelIndex = null;
           gameState.previewLevel = null;
+          syncSceneryForLevel(gameState.activeLevel);
         }
       });
 
@@ -1046,6 +1526,9 @@
     }
     if (settingCrosshair) {
       settingCrosshair.checked = s.showCrosshair;
+    }
+    if (settingColliders) {
+      settingColliders.checked = s.showColliders;
     }
     if (settingReducedMotion) {
       settingReducedMotion.checked = s.reducedMotion;
@@ -1132,9 +1615,6 @@
     }
   }
 
-  /**
-   * Synchronizes the lightweight HTML HUD bar with current gameState.
-   */
   function syncDomHud() {
     const level = gameState.activeLevel;
     if (hudLevelCaption && level) {
@@ -1145,7 +1625,9 @@
       const prog = gameState.levelProgress[index];
       const unlocked = Boolean(prog && prog.unlocked);
       const completed = Boolean(prog && prog.completed);
-      const titleName = LEVEL_CATALOG[index] ? LEVEL_CATALOG[index].name : `Level ${index + 1}`;
+      const titleName = LEVEL_CATALOG[index]
+        ? LEVEL_CATALOG[index].name
+        : `Level ${index + 1}`;
 
       pill.classList.toggle("is-active", index === gameState.currentLevelIndex);
       pill.classList.toggle("is-locked", !unlocked);
@@ -1174,9 +1656,6 @@
     }
   }
 
-  /**
-   * Adds a material-style expanding click ripple inside interactive UI buttons.
-   */
   function spawnClickRipple(button, event) {
     if (!button || gameState.settings.reducedMotion) {
       return;
@@ -1225,13 +1704,9 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 6. Responsive Canvas Sizing & Coordinate Conversion
+  // 8. Responsive Canvas Sizing & Coordinate Conversion
   // ---------------------------------------------------------------------------
 
-  /**
-   * Resizes the HTML5 canvas backing store to match the responsive container
-   * and devicePixelRatio while keeping drawing logic in 1280 x 720 space.
-   */
   function resizeCanvas() {
     const rect = gameContainer.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
@@ -1245,6 +1720,7 @@
     if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
       canvas.width = backingWidth;
       canvas.height = backingHeight;
+      LayerCache.invalidate();
     }
 
     gameState.viewport.cssWidth = rect.width;
@@ -1254,13 +1730,6 @@
     gameState.viewport.scaleY = backingHeight / CONFIG.LOGICAL_HEIGHT;
   }
 
-  /**
-   * Maps browser client coordinates (mouse events) to logical 1280 x 720 space.
-   *
-   * @param {number} clientX
-   * @param {number} clientY
-   * @returns {{x: number, y: number}}
-   */
   function clientToLogicalCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const normX = (clientX - rect.left) / (rect.width || 1);
@@ -1272,23 +1741,10 @@
     };
   }
 
-  /**
-   * Clamps a numeric value between min and max.
-   * @param {number} value
-   * @param {number} min
-   * @param {number} max
-   * @returns {number}
-   */
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
   }
 
-  /**
-   * Finds which tower sheave head is closest to the logical pointer coordinates.
-   * @param {number} x
-   * @param {number} y
-   * @returns {number} Tower index, or -1 if none within hit radius
-   */
   function findHoveredTower(x, y) {
     const level = gameState.activeLevel;
     if (!level) {
@@ -1350,11 +1806,10 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 7. Keyboard, Mouse & Menu Event Listeners
+  // 9. Keyboard, Mouse & Menu Event Listeners
   // ---------------------------------------------------------------------------
 
   function setupEventListeners() {
-    // Mouse listeners on the game canvas (Phase 1 behavior preserved + vertical drag)
     canvas.addEventListener("mousemove", (event) => {
       const pos = clientToLogicalCoords(event.clientX, event.clientY);
       const mouse = gameState.input.mouse;
@@ -1435,7 +1890,6 @@
       canvas.classList.remove("is-hovering-tower");
     });
 
-    // Keyboard listeners on window
     globalScope.addEventListener("keydown", (event) => {
       const activeEl = document.activeElement;
       const isFocusedControl =
@@ -1468,7 +1922,6 @@
       gameState.input.keys[event.code] = false;
     });
 
-    // Reset held keys/mouse if user leaves the browser tab
     globalScope.addEventListener("blur", () => {
       gameState.input.keys = Object.create(null);
       gameState.input.mouse.isDown = false;
@@ -1476,7 +1929,6 @@
       gameState.input.dockNudgeDir = 0;
     });
 
-    // Phase 1 HUD button interactions (preserved & lock-aware)
     levelPills.forEach((pill) => {
       pill.addEventListener("mouseenter", () => {
         const levelIdx = Number(pill.dataset.level);
@@ -1510,26 +1962,20 @@
       }
     });
 
-    // Calibration Dock Controls
     bindInteractiveButtonEffects(btnPrevTower, () => cycleSelectedTower(-1));
     bindInteractiveButtonEffects(btnNextTower, () => cycleSelectedTower(1));
     bindHoldNudgeButton(btnSheaveUp, -1);
     bindHoldNudgeButton(btnSheaveDown, 1);
     bindInteractiveButtonEffects(btnDispatchTram, () => dispatchTram());
 
-    // Main Menu Buttons
-    bindInteractiveButtonEffects(menuBtnPlay, () => {
-      startLevel(getContinueLevelIndex());
-    });
+    bindInteractiveButtonEffects(menuBtnPlay, () => startLevel(getContinueLevelIndex()));
     bindInteractiveButtonEffects(menuBtnLevels, () => navigateTo(SCREENS.LEVEL_SELECT));
     bindInteractiveButtonEffects(menuBtnInstructions, () => navigateTo(SCREENS.INSTRUCTIONS));
     bindInteractiveButtonEffects(menuBtnSettings, () => navigateTo(SCREENS.SETTINGS));
     bindInteractiveButtonEffects(menuBtnExit, () => navigateTo(SCREENS.EXIT));
 
-    // Level Selection Buttons
     bindInteractiveButtonEffects(levelsBtnBack, () => navigateTo(SCREENS.MAIN_MENU));
 
-    // Instructions Buttons
     bindInteractiveButtonEffects(instructionsBtnBack, () => {
       navigateTo(gameState.returnScreen || SCREENS.MAIN_MENU);
     });
@@ -1541,7 +1987,6 @@
       }
     });
 
-    // Settings Controls
     bindInteractiveButtonEffects(settingsBtnBack, () => {
       navigateTo(gameState.returnScreen || SCREENS.MAIN_MENU);
     });
@@ -1572,6 +2017,12 @@
         updateSetting("showCrosshair", settingCrosshair.checked);
       });
     }
+    if (settingColliders) {
+      settingColliders.addEventListener("change", () => {
+        AudioFX.play("click");
+        updateSetting("showColliders", settingColliders.checked);
+      });
+    }
     if (settingReducedMotion) {
       settingReducedMotion.addEventListener("change", () => {
         AudioFX.play("click");
@@ -1595,7 +2046,6 @@
       });
     }
 
-    // Working Pause Menu Buttons
     bindInteractiveButtonEffects(pauseBtnResume, () => navigateTo(SCREENS.PLAYING));
     bindInteractiveButtonEffects(pauseBtnRestart, () => resetCurrentLevel());
     bindInteractiveButtonEffects(pauseBtnLevels, () => navigateTo(SCREENS.LEVEL_SELECT));
@@ -1603,7 +2053,6 @@
     bindInteractiveButtonEffects(pauseBtnSettings, () => navigateTo(SCREENS.SETTINGS));
     bindInteractiveButtonEffects(pauseBtnMainMenu, () => navigateTo(SCREENS.MAIN_MENU));
 
-    // Level Complete Modal Buttons
     bindInteractiveButtonEffects(completeBtnNext, () => {
       const nextIdx = gameState.currentLevelIndex + 1;
       if (nextIdx < LEVEL_CATALOG.length) {
@@ -1616,7 +2065,6 @@
     bindInteractiveButtonEffects(completeBtnLevels, () => navigateTo(SCREENS.LEVEL_SELECT));
     bindInteractiveButtonEffects(completeBtnMainMenu, () => navigateTo(SCREENS.MAIN_MENU));
 
-    // Exit Screen Buttons
     bindInteractiveButtonEffects(exitBtnReturn, () => navigateTo(SCREENS.MAIN_MENU));
     bindInteractiveButtonEffects(exitBtnCloseTab, () => {
       try {
@@ -1631,7 +2079,6 @@
       }
     });
 
-    // Responsive container resize observation
     if (typeof ResizeObserver === "function") {
       const observer = new ResizeObserver(() => resizeCanvas());
       observer.observe(gameContainer);
@@ -1662,11 +2109,6 @@
     button.addEventListener("click", () => button.blur());
   }
 
-  /**
-   * Handles single-press keyboard shortcuts across screen states.
-   * @param {string} code
-   * @param {boolean} [isFocusedControl]
-   */
   function handleDiscreteKeyAction(code, isFocusedControl) {
     if (code === "Escape") {
       if (gameState.screen === SCREENS.PLAYING) {
@@ -1701,7 +2143,6 @@
       return;
     }
 
-    // Gameplay shortcuts only run while actively playing
     if (gameState.screen !== SCREENS.PLAYING) {
       return;
     }
@@ -1721,7 +2162,16 @@
       return;
     }
 
-    // Select towers with Left / Right or A / D
+    if (code === "KeyC") {
+      const nextVal = !gameState.settings.showColliders;
+      updateSetting("showColliders", nextVal);
+      showToast(
+        nextVal ? "Collision bounds overlay enabled" : "Collision bounds overlay hidden",
+        "success"
+      );
+      return;
+    }
+
     const level = gameState.activeLevel;
     if (level && level.towers.length > 0) {
       if (code === "ArrowRight" || code === "KeyD") {
@@ -1734,7 +2184,6 @@
       }
     }
 
-    // Quick-switch Levels 1-5 via number row or numpad (respecting locks)
     const levelKeyMap = {
       Digit1: 0,
       Numpad1: 0,
@@ -1753,7 +2202,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 8. Update Step (Framerate-Independent)
+  // 10. Update Step (Framerate-Independent)
   // ---------------------------------------------------------------------------
 
   function getDisplayLevel() {
@@ -1763,17 +2212,93 @@
     return gameState.activeLevel;
   }
 
-  /**
-   * Advances ambient mountain atmosphere, menu scenery tram, and calibration controls.
-   * @param {number} dt Delta time in seconds
-   */
+  function updateWeatherParticles(level, dt) {
+    const env = level.environment;
+    const count = gameState.scenery.activeWeatherCount;
+    if (count <= 0 || gameState.settings.reducedMotion) {
+      return;
+    }
+    const pool = gameState.scenery.weatherPool;
+    const windDir = env.windDirection || 1;
+    const windSpeed = env.windSpeedMs || 2;
+    const isStorm = env.weatherType === "storm";
+    const isFlurries = env.weatherType === "flurries";
+    const isMist = env.weatherType === "mist";
+
+    const baseVx = windDir * (14 + windSpeed * (isStorm ? 15 : 5));
+    const baseVy = isStorm ? 145 : isFlurries ? 42 : isMist ? 6 : 12;
+
+    for (let i = 0; i < count; i += 1) {
+      const p = pool[i];
+      p.x += baseVx * p.speedScale * dt;
+      p.y += baseVy * p.speedScale * dt;
+
+      if (p.x > CONFIG.LOGICAL_WIDTH + 20) {
+        p.x = -20;
+      } else if (p.x < -20) {
+        p.x = CONFIG.LOGICAL_WIDTH + 20;
+      }
+
+      if (p.y > CONFIG.LOGICAL_HEIGHT + 12) {
+        p.y = -12;
+      } else if (p.y < -12) {
+        p.y = CONFIG.LOGICAL_HEIGHT + 12;
+      }
+    }
+  }
+
+  function updateStructuresSway(level) {
+    const t = gameState.time.elapsed;
+    const reduced = gameState.settings.reducedMotion;
+    const windFactor = 1 + (level.environment.windSpeedMs || 2) * 0.08;
+
+    (level.platforms || []).forEach((plat) => {
+      const sway = reduced
+        ? 0
+        : Math.sin(t * 1.7 + (plat.swayPhase || 0)) * (plat.swayAmplitude || 1) * windFactor * 0.55;
+      plat.swayY = sway;
+      plat.currentY = plat.baseY + sway;
+    });
+
+    (level.bridges || []).forEach((bridge) => {
+      bridge.swayY = reduced
+        ? 0
+        : Math.sin(t * 2.1 + (bridge.swayPhase || 0)) * (bridge.swayAmplitude || 1.2) * windFactor * 0.5;
+    });
+  }
+
+  function getActiveTramProgress(spanCount) {
+    if (gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED) {
+      return gameState.tram.isDispatching
+        ? gameState.tram.dispatchProgress
+        : gameState.tram.spanProgress / spanCount;
+    }
+    if (gameState.screen === SCREENS.LEVEL_COMPLETE) {
+      return 0.94;
+    }
+    return gameState.tram.menuProgress;
+  }
+
+  function updateTramWorldPose(level) {
+    const anchors = getCableAnchors(level);
+    const spans = buildCableSpans(anchors, level.cable.sagFactor);
+    if (spans.length === 0) {
+      return spans;
+    }
+    const totalProgress = getActiveTramProgress(spans.length);
+    const cabinPoint = evalCablePathPoint(spans, totalProgress);
+    gameState.tram.worldX = cabinPoint.x;
+    gameState.tram.worldY = cabinPoint.y;
+    gameState.tram.cableAngle = cabinPoint.angle;
+    return spans;
+  }
+
   function update(dt) {
     const level = getDisplayLevel();
     if (!level) {
       return;
     }
 
-    // Fade mouse click pulse even when paused or active
     if (gameState.input.mouse.clickPulse > 0) {
       gameState.input.mouse.clickPulse = Math.max(
         0,
@@ -1787,18 +2312,15 @@
 
     gameState.time.elapsed += dt;
 
-    // Gentle bullwheel & sheave idle rotation
     const wheelSpeed = gameState.tram.isDispatching ? 2.1 : 0.7;
     gameState.scenery.wheelAngle =
       (gameState.scenery.wheelAngle + dt * wheelSpeed) % (Math.PI * 2);
 
-    // Subtle wind-driven cabin sway
     const windFactor = level.environment.windSpeedMs * 0.0045;
     gameState.tram.swayAngle = gameState.settings.reducedMotion
       ? 0
       : Math.sin(gameState.time.elapsed * 1.9) * (0.018 + windFactor);
 
-    // Drift clouds across the mountain sky
     const windDir = level.environment.windDirection || 1;
     const windBoost = 1 + level.environment.windSpeedMs * 0.14;
     if (!gameState.settings.reducedMotion) {
@@ -1812,7 +2334,9 @@
       });
     }
 
-    // Menu background scenery: smoothly glide tram cabin across open mountain spans
+    updateWeatherParticles(level, dt);
+    updateStructuresSway(level);
+
     if (gameState.screen !== SCREENS.PLAYING && gameState.screen !== SCREENS.LEVEL_COMPLETE) {
       if (!gameState.settings.reducedMotion) {
         const minMenuX = gameState.screen === SCREENS.MAIN_MENU ? 0.54 : 0.08;
@@ -1826,14 +2350,17 @@
           gameState.tram.menuDirection = 1;
         }
       }
+      updateTramWorldPose(level);
+      syncLevelColliders(level, gameState.tram);
       return;
     }
 
     if (gameState.screen !== SCREENS.PLAYING) {
+      updateTramWorldPose(level);
+      syncLevelColliders(level, gameState.tram);
       return;
     }
 
-    // Gameplay timer and completion dispatch animation
     if (gameState.tram.isDispatching) {
       gameState.tram.dispatchProgress += CONFIG.DISPATCH_SPEED * dt;
       if (gameState.tram.dispatchProgress >= 0.95) {
@@ -1841,12 +2368,13 @@
         gameState.tram.isDispatching = false;
         completeCurrentLevel();
       }
+      updateTramWorldPose(level);
+      syncLevelColliders(level, gameState.tram);
       return;
     }
 
     gameState.levelTimerSeconds += dt;
 
-    // Live keyboard or dock calibration adjustment for selected tower sheave saddle
     const selectedTower = level.towers[gameState.selectedTowerIndex];
     if (selectedTower) {
       const keys = gameState.input.keys;
@@ -1867,10 +2395,13 @@
         syncCalibrationDock();
       }
     }
+
+    updateTramWorldPose(level);
+    syncLevelColliders(level, gameState.tram);
   }
 
   // ---------------------------------------------------------------------------
-  // 9. Rendering Pipeline (Mountain Tramway Scene + Telemetry & Guides)
+  // 11. Multi-Layer Rendering Pipeline (Cached Static Layers + Dynamic Scene)
   // ---------------------------------------------------------------------------
 
   function render() {
@@ -1893,13 +2424,46 @@
     const isGameplayView =
       gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED;
 
-    renderSkyAndClouds(level);
-    renderDistantPeaks(level);
-    renderMidgroundRidge(level);
-    renderForegroundTerrain(level);
+    // Blit Layer 1 (Sky + Sun + Far Peaks + Mid-Far Ridge) -> Drifting Clouds -> Blit Layer 2 (Pine Ridge + Mist + Foreground Terrain)
+    const cacheReady = LayerCache.ensureBaked(level);
+    if (cacheReady) {
+      ctx.drawImage(
+        LayerCache.getFarCanvas(),
+        0,
+        0,
+        CONFIG.LOGICAL_WIDTH,
+        CONFIG.LOGICAL_HEIGHT
+      );
+      renderDriftingClouds(ctx, level);
+      ctx.drawImage(
+        LayerCache.getMidGroundCanvas(),
+        0,
+        0,
+        CONFIG.LOGICAL_WIDTH,
+        CONFIG.LOGICAL_HEIGHT
+      );
+    } else {
+      paintSkyAndSun(ctx, level);
+      paintDistantPeaks(ctx, level);
+      paintMidFarRidge(ctx, level);
+      renderDriftingClouds(ctx, level);
+      paintMidgroundRidge(ctx, level);
+      paintAtmosphericMist(ctx, level);
+      paintForegroundTerrain(ctx, level);
+      paintStaticSceneryProps(ctx, level);
+    }
+
+    renderDynamicSceneryProps(level);
+    renderBridges(level);
+    renderPlatforms(level);
     renderTramwayStations(level);
     renderSupportTowers(level, isGameplayView);
     renderCablesAndCabin(level);
+    renderWeatherParticles(level);
+
+    if (isGameplayView && gameState.settings.showColliders) {
+      renderColliderOverlay(level);
+    }
 
     if (gameState.screen === SCREENS.PLAYING) {
       renderInteractiveOverlay();
@@ -1909,7 +2473,6 @@
       renderTelemetryCard(level);
     }
 
-    // Preserve Phase 1 canvas pause banner fallback if DOM pause overlay is absent
     if (gameState.isPaused && !screenOverlays[SCREENS.PAUSED]) {
       renderPausedBanner();
     }
@@ -1928,49 +2491,42 @@
     );
   }
 
-  function renderSkyAndClouds(level) {
+  // --- Cached Background Painters (run only when level or size changes) ---
+
+  function paintSkyAndSun(c, level) {
     const env = level.environment;
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, CONFIG.LOGICAL_HEIGHT * 0.78);
+    const skyGrad = c.createLinearGradient(0, 0, 0, CONFIG.LOGICAL_HEIGHT * 0.8);
     skyGrad.addColorStop(0, env.skyTop);
-    skyGrad.addColorStop(0.55, env.skyMid);
+    skyGrad.addColorStop(0.56, env.skyMid);
     skyGrad.addColorStop(1, env.skyBottom);
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+    c.fillStyle = skyGrad;
+    c.fillRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
 
-    // Soft alpine sun glow
-    const sunX = 240;
-    const sunY = 148;
-    const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 170);
+    if (env.horizonGlowColor) {
+      const hGlow = c.createLinearGradient(0, CONFIG.LOGICAL_HEIGHT * 0.35, 0, CONFIG.LOGICAL_HEIGHT * 0.78);
+      hGlow.addColorStop(0, "rgba(255,255,255,0)");
+      hGlow.addColorStop(0.65, env.horizonGlowColor);
+      hGlow.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = hGlow;
+      c.fillRect(0, CONFIG.LOGICAL_HEIGHT * 0.35, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT * 0.43);
+    }
+
+    const sunX = env.sunX || 240;
+    const sunY = env.sunY || 148;
+    const sunR = env.sunRadius || 170;
+    const glow = c.createRadialGradient(sunX, sunY, 8, sunX, sunY, sunR);
     glow.addColorStop(0, env.sunColor);
-    glow.addColorStop(0.35, "rgba(255, 230, 185, 0.25)");
+    glow.addColorStop(0.28, "rgba(255, 230, 185, 0.28)");
     glow.addColorStop(1, "rgba(255, 230, 185, 0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, 170, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Layered drifting clouds
-    gameState.scenery.clouds.forEach((cloud) => {
-      ctx.save();
-      ctx.translate(cloud.x, cloud.y);
-      ctx.scale(cloud.scale, cloud.scale);
-      ctx.fillStyle = env.cloudTint;
-      ctx.globalAlpha = cloud.alpha;
-
-      ctx.beginPath();
-      ctx.arc(0, 0, 26, 0, Math.PI * 2);
-      ctx.arc(28, -8, 32, 0, Math.PI * 2);
-      ctx.arc(62, -2, 24, 0, Math.PI * 2);
-      ctx.arc(-28, 4, 20, 0, Math.PI * 2);
-      ctx.arc(26, 10, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    });
+    c.fillStyle = glow;
+    c.beginPath();
+    c.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+    c.fill();
   }
 
-  function renderDistantPeaks(level) {
+  function paintDistantPeaks(c, level) {
     const env = level.environment;
-    const peaks = [
+    const peaks = env.farPeaks || [
       { x: -40, y: 490 },
       { x: 135, y: 245 },
       { x: 295, y: 375 },
@@ -1982,38 +2538,60 @@
       { x: 1330, y: 310 }
     ];
 
-    ctx.fillStyle = env.farPeakColor;
-    ctx.beginPath();
-    ctx.moveTo(0, CONFIG.LOGICAL_HEIGHT);
-    peaks.forEach((p) => ctx.lineTo(p.x, p.y));
-    ctx.lineTo(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
+    c.fillStyle = env.farPeakColor;
+    c.beginPath();
+    c.moveTo(0, CONFIG.LOGICAL_HEIGHT);
+    peaks.forEach((p) => c.lineTo(p.x, p.y));
+    c.lineTo(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+    c.closePath();
+    c.fill();
 
-    // Crisp sunlit snow caps on highest background summits
-    const snowSummits = [
-      { apexX: 135, apexY: 245, leftX: 82, leftY: 318, rightX: 185, rightY: 300 },
-      { apexX: 470, apexY: 205, leftX: 405, leftY: 288, rightX: 525, rightY: 272 },
-      { apexX: 830, apexY: 185, leftX: 760, leftY: 274, rightX: 890, rightY: 256 },
-      { apexX: 1185, apexY: 155, leftX: 1110, leftY: 245, rightX: 1245, rightY: 230 }
-    ];
+    // Subtle shaded western/eastern ridge facets for 3D alpine relief
+    if (env.farPeakShadeColor) {
+      c.fillStyle = env.farPeakShadeColor;
+      for (let i = 1; i < peaks.length - 1; i += 2) {
+        const apex = peaks[i];
+        const next = peaks[i + 1];
+        c.beginPath();
+        c.moveTo(apex.x, apex.y);
+        c.lineTo(next.x, next.y);
+        c.lineTo(apex.x + 12, CONFIG.LOGICAL_HEIGHT);
+        c.closePath();
+        c.fill();
+      }
+    }
 
-    ctx.fillStyle = env.snowCapColor;
+    const snowSummits = env.snowSummits || [];
+    c.fillStyle = env.snowCapColor;
     snowSummits.forEach((cap) => {
-      ctx.beginPath();
-      ctx.moveTo(cap.apexX, cap.apexY);
-      ctx.lineTo(cap.leftX, cap.leftY);
-      ctx.lineTo(cap.apexX - 10, cap.leftY - 12);
-      ctx.lineTo(cap.apexX + 12, cap.rightY + 8);
-      ctx.lineTo(cap.rightX, cap.rightY);
-      ctx.closePath();
-      ctx.fill();
+      c.beginPath();
+      c.moveTo(cap.apexX, cap.apexY);
+      c.lineTo(cap.leftX, cap.leftY);
+      c.lineTo(cap.apexX - 10, cap.leftY - 12);
+      c.lineTo(cap.apexX + 12, cap.rightY + 8);
+      c.lineTo(cap.rightX, cap.rightY);
+      c.closePath();
+      c.fill();
     });
   }
 
-  function renderMidgroundRidge(level) {
+  function paintMidFarRidge(c, level) {
     const env = level.environment;
-    const ridge = [
+    if (!env.midFarRidge || env.midFarRidge.length === 0) {
+      return;
+    }
+    c.fillStyle = env.midFarRidgeColor || env.midRidgeColor;
+    c.beginPath();
+    c.moveTo(0, CONFIG.LOGICAL_HEIGHT);
+    env.midFarRidge.forEach((p) => c.lineTo(p.x, p.y));
+    c.lineTo(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+    c.closePath();
+    c.fill();
+  }
+
+  function paintMidgroundRidge(c, level) {
+    const env = level.environment;
+    const ridge = env.midRidge || [
       { x: 0, y: 470 },
       { x: 190, y: 405 },
       { x: 375, y: 455 },
@@ -2024,62 +2602,415 @@
       { x: 1280, y: 245 }
     ];
 
-    ctx.fillStyle = env.midRidgeColor;
-    ctx.beginPath();
-    ctx.moveTo(0, CONFIG.LOGICAL_HEIGHT);
-    ridge.forEach((p) => ctx.lineTo(p.x, p.y));
-    ctx.lineTo(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
+    c.fillStyle = env.midRidgeColor;
+    c.beginPath();
+    c.moveTo(0, CONFIG.LOGICAL_HEIGHT);
+    ridge.forEach((p) => c.lineTo(p.x, p.y));
+    c.lineTo(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+    c.closePath();
+    c.fill();
 
-    // Deterministic pine silhouettes along the mid-ground ridge
-    ctx.fillStyle = env.midRidgeColor;
-    for (let x = 28; x < CONFIG.LOGICAL_WIDTH; x += 26) {
+    const step = env.treeDensity || 26;
+    c.fillStyle = env.treeColor || env.midRidgeColor;
+    for (let x = 24; x < CONFIG.LOGICAL_WIDTH; x += step) {
       const y = getTerrainYAt(ridge, x);
-      const treeHeight = 14 + ((x * 17) % 13);
-      drawPineSilhouette(x, y + 3, treeHeight);
+      const treeHeight = 14 + ((x * 17) % 14);
+      drawPineSilhouette(c, x, y + 3, treeHeight);
     }
   }
 
-  function drawPineSilhouette(x, baseY, height) {
+  function drawPineSilhouette(c, x, baseY, height) {
     const halfWidth = height * 0.36;
-    ctx.beginPath();
-    ctx.moveTo(x, baseY - height);
-    ctx.lineTo(x - halfWidth, baseY);
-    ctx.lineTo(x + halfWidth, baseY);
-    ctx.closePath();
-    ctx.fill();
+    c.beginPath();
+    c.moveTo(x, baseY - height);
+    c.lineTo(x - halfWidth, baseY);
+    c.lineTo(x + halfWidth, baseY);
+    c.closePath();
+    c.fill();
   }
 
-  function renderForegroundTerrain(level) {
+  function paintAtmosphericMist(c, level) {
+    const env = level.environment;
+    if (!env.mistColor) {
+      return;
+    }
+    const mistY = env.mistY || 490;
+    const mistH = env.mistHeight || 120;
+    const mistGrad = c.createLinearGradient(0, mistY, 0, mistY + mistH);
+    mistGrad.addColorStop(0, "rgba(255,255,255,0)");
+    mistGrad.addColorStop(0.5, env.mistColor);
+    mistGrad.addColorStop(1, "rgba(255,255,255,0)");
+    c.fillStyle = mistGrad;
+    c.fillRect(0, mistY, CONFIG.LOGICAL_WIDTH, mistH);
+  }
+
+  function paintForegroundTerrain(c, level) {
     const env = level.environment;
     const pts = level.terrainPoints;
 
-    const grad = ctx.createLinearGradient(0, 180, 0, CONFIG.LOGICAL_HEIGHT);
+    const grad = c.createLinearGradient(0, 170, 0, CONFIG.LOGICAL_HEIGHT);
     grad.addColorStop(0, env.terrainTopColor);
     grad.addColorStop(1, env.terrainBottomColor);
 
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(0, CONFIG.LOGICAL_HEIGHT);
-    pts.forEach((p) => ctx.lineTo(p.x, p.y));
-    ctx.lineTo(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
+    c.fillStyle = grad;
+    c.beginPath();
+    c.moveTo(0, CONFIG.LOGICAL_HEIGHT);
+    pts.forEach((p) => c.lineTo(p.x, p.y));
+    c.lineTo(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+    c.closePath();
+    c.fill();
 
-    // Subtle snow/granite rim along the active slope
-    ctx.strokeStyle = "rgba(226, 240, 250, 0.38)";
-    ctx.lineWidth = 3;
-    ctx.lineJoin = "round";
-    ctx.beginPath();
+    // Subtle diagonal geological cliff strata inside terrain slope
+    if (env.rockAccentColor) {
+      c.fillStyle = env.rockAccentColor;
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        if (Math.abs(p2.y - p1.y) > 22) {
+          c.beginPath();
+          c.moveTo(p1.x, p1.y);
+          c.lineTo(p2.x, p2.y);
+          c.lineTo(p2.x, CONFIG.LOGICAL_HEIGHT);
+          c.lineTo((p1.x + p2.x) * 0.5, CONFIG.LOGICAL_HEIGHT);
+          c.closePath();
+          c.fill();
+        }
+      }
+    }
+
+    c.strokeStyle = env.terrainRimColor || "rgba(226, 240, 250, 0.38)";
+    c.lineWidth = env.snowRimThickness || 3;
+    c.lineJoin = "round";
+    c.beginPath();
     pts.forEach((p, idx) => {
       if (idx === 0) {
-        ctx.moveTo(p.x, p.y);
+        c.moveTo(p.x, p.y);
       } else {
-        ctx.lineTo(p.x, p.y);
+        c.lineTo(p.x, p.y);
       }
     });
-    ctx.stroke();
+    c.stroke();
+  }
+
+  function paintStaticSceneryProps(c, level) {
+    (level.sceneryProps || []).forEach((prop) => {
+      if (prop.kind === "stream") {
+        const w = prop.width || 90;
+        const grad = c.createLinearGradient(prop.x - w * 0.5, prop.y, prop.x + w * 0.5, prop.y + 12);
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.15)");
+        grad.addColorStop(0.5, "rgba(125, 211, 252, 0.52)");
+        grad.addColorStop(1, "rgba(56, 189, 248, 0.15)");
+        c.fillStyle = grad;
+        c.beginPath();
+        c.ellipse(prop.x, prop.y + 4, w * 0.5, 6, 0, 0, Math.PI * 2);
+        c.fill();
+      } else if (prop.kind === "pine-cluster") {
+        const count = prop.count || 3;
+        const scale = prop.scale || 1;
+        c.fillStyle = level.environment.treeColor || "#162c3a";
+        for (let i = 0; i < count; i += 1) {
+          const offsetX = (i - (count - 1) * 0.5) * 16 * scale;
+          const px = prop.x + offsetX;
+          const py = getTerrainYAt(level.terrainPoints, px) + 2;
+          const h = (24 + (i % 2) * 8) * scale;
+          drawPineSilhouette(c, px, py, h);
+          drawPineSilhouette(c, px, py - h * 0.35, h * 0.72);
+        }
+      } else if (prop.kind === "chalet") {
+        const s = prop.scale || 1;
+        const cx = prop.x;
+        const cy = prop.y;
+        c.save();
+        c.translate(cx, cy);
+        c.scale(s, s);
+        c.fillStyle = "#33261d";
+        c.fillRect(-16, -20, 32, 20);
+        c.fillStyle = "#7c2d12";
+        c.beginPath();
+        c.moveTo(-21, -18);
+        c.lineTo(0, -32);
+        c.lineTo(21, -18);
+        c.closePath();
+        c.fill();
+        c.fillStyle = "#fde68a";
+        c.fillRect(-9, -13, 6, 6);
+        c.fillRect(3, -13, 6, 6);
+        c.restore();
+      } else if (prop.kind === "boulder") {
+        const r = prop.radius || 12;
+        c.save();
+        c.translate(prop.x, prop.y);
+        c.fillStyle = "#475569";
+        c.beginPath();
+        c.moveTo(-r, 2);
+        c.lineTo(-r * 0.72, -r * 0.9);
+        c.lineTo(r * 0.25, -r * 1.15);
+        c.lineTo(r * 0.95, -r * 0.45);
+        c.lineTo(r, 2);
+        c.closePath();
+        c.fill();
+        c.strokeStyle = "rgba(226, 232, 240, 0.28)";
+        c.lineWidth = 1.2;
+        c.stroke();
+        c.restore();
+      }
+    });
+  }
+
+  // --- Dynamic Per-Frame Scene Renderers ---
+
+  function renderDriftingClouds(c, level) {
+    const env = level.environment;
+    gameState.scenery.clouds.forEach((cloud) => {
+      c.save();
+      c.translate(cloud.x, cloud.y);
+      c.scale(cloud.scale, cloud.scale);
+      c.globalAlpha = cloud.alpha;
+
+      // Subtle underside shadow puff
+      if (env.cloudShadowTint) {
+        c.fillStyle = env.cloudShadowTint;
+        c.beginPath();
+        c.arc(2, 6, 24, 0, Math.PI * 2);
+        c.arc(28, 2, 29, 0, Math.PI * 2);
+        c.arc(58, 5, 22, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      c.fillStyle = env.cloudTint;
+      c.beginPath();
+      c.arc(0, 0, 26, 0, Math.PI * 2);
+      c.arc(28, -8, 32, 0, Math.PI * 2);
+      c.arc(62, -2, 24, 0, Math.PI * 2);
+      c.arc(-28, 4, 20, 0, Math.PI * 2);
+      c.arc(26, 10, 24, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    });
+  }
+
+  function renderDynamicSceneryProps(level) {
+    const pulse = (Math.sin(gameState.time.elapsed * 4.2) + 1) * 0.5;
+    (level.sceneryProps || []).forEach((prop) => {
+      if (prop.kind !== "beacon") {
+        return;
+      }
+      const h = prop.height || 26;
+      ctx.save();
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(prop.x, prop.y);
+      ctx.lineTo(prop.x, prop.y - h);
+      ctx.stroke();
+
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(prop.x - 5, prop.y - 4, 10, 5);
+
+      ctx.fillStyle = `rgba(245, 158, 11, ${(0.45 + pulse * 0.55).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(prop.x, prop.y - h - 2, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  function renderBridges(level) {
+    (level.bridges || []).forEach((bridge) => {
+      const x1 = bridge.x1;
+      const x2 = bridge.x2;
+      const y1 = bridge.y1;
+      const y2 = bridge.y2;
+      const sag = bridge.sag || 12;
+      const swayY = bridge.swayY || 0;
+      const postH = bridge.postHeight || 19;
+      const ctrlX = (x1 + x2) * 0.5;
+      const ctrlY = (y1 + y2) * 0.5 + sag + swayY;
+
+      ctx.save();
+
+      // Anchor stone abutments & steel support posts at both ends
+      [
+        { x: x1, y: y1, groundY: bridge.groundY1 },
+        { x: x2, y: y2, groundY: bridge.groundY2 }
+      ].forEach((end) => {
+        if (end.groundY > end.y) {
+          ctx.fillStyle = "#334155";
+          ctx.fillRect(end.x - 6, end.y, 12, end.groundY - end.y + 4);
+        }
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(end.x, end.y + 2);
+        ctx.lineTo(end.x, end.y - postH);
+        ctx.stroke();
+      });
+
+      // Upper suspension handrail cable
+      ctx.strokeStyle = bridge.cableColor || "#cbd5e1";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 - postH);
+      ctx.quadraticCurveTo(ctrlX, ctrlY - postH * 0.72, x2, y2 - postH);
+      ctx.stroke();
+
+      // Lower deck carrier cable
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
+      ctx.stroke();
+
+      // Vertical suspender ropes and individual narrow bridge planks
+      const plankCount = bridge.plankCount || 14;
+      const deckColor = bridge.deckColor || "#92623a";
+      for (let i = 0; i <= plankCount; i += 1) {
+        const t = i / plankCount;
+        const px = x1 + (x2 - x1) * t;
+        const deckY = getBridgeYAt(bridge, px, swayY);
+        const railCtrl = ctrlY - postH * 0.72;
+        const inv = 1 - t;
+        const railY =
+          inv * inv * (y1 - postH) +
+          2 * inv * t * railCtrl +
+          t * t * (y2 - postH);
+
+        if (i % 2 === 0) {
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.65)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px, railY);
+          ctx.lineTo(px, deckY);
+          ctx.stroke();
+        }
+
+        if (i < plankCount) {
+          ctx.fillStyle = deckColor;
+          ctx.fillRect(px - 4, deckY - 2, 8, 4.5);
+          ctx.strokeStyle = "rgba(15, 23, 42, 0.5)";
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(px - 4, deckY - 2, 8, 4.5);
+        }
+      }
+
+      ctx.restore();
+    });
+  }
+
+  function renderPlatforms(level) {
+    const pulse = (Math.sin(gameState.time.elapsed * 3.4) + 1) * 0.5;
+    (level.platforms || []).forEach((plat) => {
+      const px = plat.currentX;
+      const py = plat.currentY;
+      const halfW = plat.width * 0.5;
+      const leftX = px - halfW;
+      const rightX = px + halfW;
+
+      ctx.save();
+
+      // Structural support: cliffside truss struts, tower bracket, or overhead suspension cables
+      if (plat.anchorMode === "cliff") {
+        const ax = plat.anchorX || rightX + 35;
+        const ay = plat.resolvedAnchorY || py + 8;
+        ctx.strokeStyle = "#64748b";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(px < ax ? rightX - 6 : leftX + 6, py + 4);
+        ctx.moveTo(ax, ay + 16);
+        ctx.lineTo(px, py + plat.height);
+        ctx.stroke();
+      } else if (plat.anchorMode === "tower") {
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(px - 16, py + plat.height + 16);
+        ctx.lineTo(leftX + 10, py + plat.height);
+        ctx.moveTo(px + 16, py + plat.height + 16);
+        ctx.lineTo(rightX - 10, py + plat.height);
+        ctx.stroke();
+      } else {
+        const anchorY = plat.anchorY || py - 70;
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(leftX + 10, anchorY);
+        ctx.lineTo(leftX + 10, py);
+        ctx.moveTo(rightX - 10, anchorY);
+        ctx.lineTo(rightX - 10, py);
+        ctx.stroke();
+      }
+
+      // Safety guardrail stanchions & top rail
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(leftX + 4, py);
+      ctx.lineTo(leftX + 4, py - 14);
+      ctx.lineTo(rightX - 4, py - 14);
+      ctx.lineTo(rightX - 4, py);
+      ctx.moveTo(px, py);
+      ctx.lineTo(px, py - 14);
+      ctx.stroke();
+
+      // Main platform steel deck beam
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(leftX, py, plat.width, plat.height);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(leftX, py, plat.width, plat.height);
+
+      // High-visibility safety amber trim stripe
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(leftX + 2, py + 2, plat.width - 4, 3);
+
+      // Corner safety marker LED
+      ctx.fillStyle = `rgba(56, 189, 248, ${(0.5 + pulse * 0.5).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(leftX + 4, py - 15, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    });
+  }
+
+  function renderWeatherParticles(level) {
+    const env = level.environment;
+    const count = gameState.scenery.activeWeatherCount;
+    if (count <= 0) {
+      return;
+    }
+
+    const pool = gameState.scenery.weatherPool;
+    const isStorm = env.weatherType === "storm";
+    const isMist = env.weatherType === "mist";
+    const windDir = env.windDirection || 1;
+
+    ctx.save();
+    ctx.fillStyle = env.particleColor || "rgba(255, 255, 255, 0.55)";
+    ctx.strokeStyle = env.particleColor || "rgba(235, 246, 255, 0.72)";
+
+    for (let i = 0; i < count; i += 1) {
+      const p = pool[i];
+      ctx.globalAlpha = p.alpha;
+      if (isStorm) {
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - windDir * 9, p.y + 8);
+        ctx.stroke();
+      } else if (isMist) {
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.size * 6.5, p.size * 1.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   function renderTramwayStations(level) {
@@ -2087,32 +3018,24 @@
     drawStation(level.stations.summit, true);
   }
 
-  /**
-   * Draws either the Base or Summit tramway terminal station with bullwheel.
-   * @param {object} station
-   * @param {boolean} isSummit
-   */
   function drawStation(station, isSummit) {
     const leftX = station.x - station.width * 0.5;
     const topY = station.groundY - station.height;
 
     ctx.save();
 
-    // Concrete foundation deck
     ctx.fillStyle = "#3b4754";
     ctx.fillRect(leftX - 8, station.groundY - 12, station.width + 16, 18);
     ctx.strokeStyle = "#64748b";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(leftX - 8, station.groundY - 12, station.width + 16, 18);
 
-    // Station main structural housing
     ctx.fillStyle = "#1f2d3d";
     ctx.fillRect(leftX, topY, station.width, station.height - 10);
     ctx.strokeStyle = "#7c94ad";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(leftX, topY, station.width, station.height - 10);
 
-    // Slanted alpine roof overhang
     ctx.fillStyle = "#b45309";
     ctx.beginPath();
     ctx.moveTo(leftX - 6, topY);
@@ -2121,14 +3044,12 @@
     ctx.closePath();
     ctx.fill();
 
-    // Warm station control windows
     ctx.fillStyle = "#fde68a";
     const winStartX = isSummit ? leftX + 34 : leftX + 14;
     for (let i = 0; i < 3; i += 1) {
       ctx.fillRect(winStartX + i * 20, topY + 12, 12, 12);
     }
 
-    // Bullwheel support bracket & spinning bullwheel
     ctx.strokeStyle = "#94a3b8";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -2145,7 +3066,6 @@
       "#f59e0b"
     );
 
-    // Compact station label
     ctx.fillStyle = "rgba(226, 232, 240, 0.85)";
     ctx.font = "700 10px Consolas, monospace";
     ctx.textAlign = "center";
@@ -2154,9 +3074,6 @@
     ctx.restore();
   }
 
-  /**
-   * Draws a spoked pulley wheel (used for station bullwheels and tower sheaves).
-   */
   function drawSpokedWheel(cx, cy, radius, angle, rimColor, hubColor) {
     ctx.save();
     ctx.translate(cx, cy);
@@ -2171,7 +3088,6 @@
     ctx.lineWidth = radius > 10 ? 3 : 2;
     ctx.stroke();
 
-    // Spokes
     ctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
     ctx.lineWidth = 1.4;
     for (let i = 0; i < 4; i += 1) {
@@ -2182,7 +3098,6 @@
       ctx.stroke();
     }
 
-    // Center hub
     ctx.fillStyle = hubColor;
     ctx.beginPath();
     ctx.arc(0, 0, Math.max(2.5, radius * 0.25), 0, Math.PI * 2);
@@ -2201,12 +3116,10 @@
 
       ctx.save();
 
-      // Concrete footings anchored in mountain terrain
       ctx.fillStyle = "#475569";
       ctx.fillRect(tower.x - 24, tower.groundY - 6, 14, 12);
       ctx.fillRect(tower.x + 10, tower.groundY - 6, 14, 12);
 
-      // Tapered steel lattice legs
       ctx.strokeStyle = isSelected ? "#e2e8f0" : "#94a3b8";
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -2216,7 +3129,6 @@
       ctx.lineTo(tower.x + 7, tower.baseTopY);
       ctx.stroke();
 
-      // Lattice cross-bracing segments
       const segments = Math.max(3, Math.floor(tower.height / 36));
       ctx.lineWidth = 1.4;
       ctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
@@ -2236,7 +3148,6 @@
         ctx.stroke();
       }
 
-      // Target tolerance guide band during gameplay
       if (showCalibrationGuides) {
         const bandTop = targetSaddleY - tower.toleranceY;
         const bandHeight = tower.toleranceY * 2;
@@ -2257,7 +3168,6 @@
         ctx.setLineDash([]);
       }
 
-      // Vertical calibration mast extension inside top of pylon
       ctx.strokeStyle = "#cbd5e1";
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -2265,11 +3175,9 @@
       ctx.lineTo(tower.x, saddleY);
       ctx.stroke();
 
-      // Maintenance catwalk crossbar
       ctx.fillStyle = "#334155";
       ctx.fillRect(tower.x - 18, tower.baseTopY - 3, 36, 5);
 
-      // Sheave battery beam & grooved roller wheels
       const beamSpan = (tower.sheaveCount - 1) * (tower.sheaveRadius * 2.15);
       const beamWidth = Math.max(34, beamSpan + 18);
       ctx.fillStyle =
@@ -2296,7 +3204,6 @@
         );
       }
 
-      // Hover / selection engineering indicator ring
       if (isSelected || isHovered) {
         ctx.strokeStyle = isSelected
           ? aligned
@@ -2311,7 +3218,6 @@
         ctx.setLineDash([]);
       }
 
-      // Tower ID tag above saddle
       ctx.fillStyle =
         showCalibrationGuides && aligned
           ? "#6ee7b7"
@@ -2326,9 +3232,6 @@
     });
   }
 
-  /**
-   * Builds the sequence of cable anchor nodes from Base -> Towers -> Summit.
-   */
   function getCableAnchors(level) {
     const anchors = [
       {
@@ -2353,9 +3256,23 @@
     return anchors;
   }
 
-  /**
-   * Evaluates a quadratic Bezier span at t in [0, 1].
-   */
+  function buildCableSpans(anchors, sag) {
+    const spans = [];
+    for (let i = 0; i < anchors.length - 1; i += 1) {
+      const p0 = anchors[i];
+      const p2 = anchors[i + 1];
+      spans.push({
+        p0,
+        ctrl: {
+          x: (p0.x + p2.x) * 0.5,
+          y: (p0.y + p2.y) * 0.5 + sag
+        },
+        p2
+      });
+    }
+    return spans;
+  }
+
   function evalQuadraticPoint(p0, ctrl, p2, t) {
     const inv = 1 - t;
     const x = inv * inv * p0.x + 2 * inv * t * ctrl.x + t * t * p2.x;
@@ -2365,9 +3282,6 @@
     return { x, y, angle: Math.atan2(dy, dx) };
   }
 
-  /**
-   * Evaluates a normalized [0, 1] progress value across all cable spans.
-   */
   function evalCablePathPoint(spans, totalProgress) {
     if (spans.length === 0) {
       return { x: 0, y: 0, angle: 0 };
@@ -2381,21 +3295,8 @@
   }
 
   function renderCablesAndCabin(level) {
-    const anchors = getCableAnchors(level);
-    const sag = level.cable.sagFactor;
-    const spans = [];
+    const spans = updateTramWorldPose(level);
 
-    for (let i = 0; i < anchors.length - 1; i += 1) {
-      const p0 = anchors[i];
-      const p2 = anchors[i + 1];
-      const ctrl = {
-        x: (p0.x + p2.x) * 0.5,
-        y: (p0.y + p2.y) * 0.5 + sag
-      };
-      spans.push({ p0, ctrl, p2 });
-    }
-
-    // Lower return cable (subtle background depth)
     ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -2413,7 +3314,6 @@
     });
     ctx.stroke();
 
-    // Primary track / haul cable
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 3.5;
     ctx.beginPath();
@@ -2425,7 +3325,6 @@
     });
     ctx.stroke();
 
-    // Specular metallic highlight on upper cable edge
     ctx.strokeStyle = "rgba(203, 213, 225, 0.55)";
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -2442,21 +3341,12 @@
     });
     ctx.stroke();
 
-    // Determine tram cabin progress along the spans
     if (spans.length > 0) {
-      let totalProgress;
-      if (gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED) {
-        totalProgress = gameState.tram.isDispatching
-          ? gameState.tram.dispatchProgress
-          : gameState.tram.spanProgress / spans.length;
-      } else if (gameState.screen === SCREENS.LEVEL_COMPLETE) {
-        totalProgress = 0.94;
-      } else {
-        totalProgress = gameState.tram.menuProgress;
-      }
-
-      const cabinPoint = evalCablePathPoint(spans, totalProgress);
-      drawTramCabin(cabinPoint.x, cabinPoint.y, cabinPoint.angle);
+      drawTramCabin(
+        gameState.tram.worldX,
+        gameState.tram.worldY,
+        gameState.tram.cableAngle
+      );
     }
   }
 
@@ -2464,7 +3354,6 @@
     ctx.save();
     ctx.translate(cableX, cableY);
 
-    // Roller carriage aligned to cable tangent
     ctx.save();
     ctx.rotate(cableAngle);
     ctx.fillStyle = "#334155";
@@ -2476,10 +3365,8 @@
     ctx.fill();
     ctx.restore();
 
-    // Hanging cabin body with subtle wind sway
     ctx.rotate(gameState.tram.swayAngle);
 
-    // Hanger arm
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -2487,7 +3374,6 @@
     ctx.lineTo(0, 22);
     ctx.stroke();
 
-    // Cabin roof & lower shell
     ctx.fillStyle = "#e2e8f0";
     drawRoundedRect(ctx, -22, 22, 44, 10, 4);
     ctx.fill();
@@ -2496,7 +3382,6 @@
     drawRoundedRect(ctx, -24, 30, 48, 28, 6);
     ctx.fill();
 
-    // Cabin stripe & panoramic windows
     ctx.fillStyle = "#991b1b";
     ctx.fillRect(-24, 48, 48, 5);
 
@@ -2511,10 +3396,36 @@
     ctx.restore();
   }
 
+  /**
+   * Optional developer/educational overlay visualizing standardized collision
+   * bounds across platforms, bridges, towers, sheaves, stations, and tram.
+   */
+  function renderColliderOverlay(level) {
+    const colliders = CollisionSystem.getWorldColliders(level);
+    ctx.save();
+    ctx.lineWidth = 1.25;
+    ctx.font = "600 9px Consolas, monospace";
+    ctx.textAlign = "left";
+
+    colliders.forEach((box) => {
+      const color =
+        box.kind === "suspended-platform" || box.kind === "narrow-bridge"
+          ? "rgba(52, 211, 153, 0.85)"
+          : box.kind === "sheave-saddle" || box.kind === "tram"
+            ? "rgba(251, 191, 36, 0.88)"
+            : "rgba(56, 189, 248, 0.72)";
+      ctx.strokeStyle = color;
+      ctx.strokeRect(box.x, box.y, box.width, box.height);
+      ctx.fillStyle = color;
+      ctx.fillText(box.id, box.x + 2, box.y - 3);
+    });
+
+    ctx.restore();
+  }
+
   function renderInteractiveOverlay() {
     const mouse = gameState.input.mouse;
 
-    // Expanding click ripple feedback
     if (mouse.clickPulse > 0 && mouse.lastClick) {
       const radius = (1 - mouse.clickPulse) * 34 + 6;
       ctx.save();
@@ -2526,7 +3437,6 @@
       ctx.restore();
     }
 
-    // Engineering crosshair reticle when cursor is inside canvas & enabled in settings
     if (mouse.isInside && gameState.settings.showCrosshair) {
       ctx.save();
       ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
@@ -2593,8 +3503,8 @@
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "500 11px Consolas, monospace";
     const lines = [
-      `Level:    ${level.id}/${gameState.totalLevels} · ${level.difficulty} (Wind ${level.environment.windSpeedMs.toFixed(1)} m/s)`,
-      `Towers:   ${level.towers.length} pylons · Tension ${level.cable.currentTensionKN} kN`,
+      `Level:    ${level.id}/${gameState.totalLevels} · ${level.environment.themeName || level.difficulty} (${level.environment.windSpeedMs.toFixed(1)} m/s)`,
+      `World:    ${level.towers.length} pylons · ${(level.platforms || []).length} plat · ${(level.bridges || []).length} bridges · ${level.cable.currentTensionKN} kN`,
       `Selected: ${offsetStr}`,
       `Pointer:  (${Math.round(mouse.x)}, ${Math.round(mouse.y)}) · Last Key: ${gameState.input.lastKeyPressed}`
     ];
@@ -2611,7 +3521,7 @@
       cardY + 123
     );
     ctx.fillText(
-      "      [Space/Esc] Pause  [Enter] Dispatch  [R] Reset  [H] HUD",
+      "      [Space/Esc] Pause  [Enter] Dispatch  [C] Colliders  [H] HUD",
       cardX + 12,
       cardY + 139
     );
@@ -2647,9 +3557,6 @@
     ctx.restore();
   }
 
-  /**
-   * Draws a rounded rectangle path without relying on newer ctx.roundRect support.
-   */
   function drawRoundedRect(context, x, y, width, height, radius) {
     const r = Math.min(radius, width * 0.5, height * 0.5);
     context.beginPath();
@@ -2670,7 +3577,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 10. Main Game Loop (requestAnimationFrame)
+  // 12. Main Game Loop (requestAnimationFrame)
   // ---------------------------------------------------------------------------
 
   function gameLoop(timestamp) {
@@ -2685,7 +3592,6 @@
     time.delta = dt;
     time.frameCount += 1;
 
-    // Smoothed FPS readout updated twice per second
     time.fpsTimer += rawDelta;
     time.fpsFrames += 1;
     if (time.fpsTimer >= 0.5) {
@@ -2701,7 +3607,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 11. Boot Sequence
+  // 13. Boot Sequence
   // ---------------------------------------------------------------------------
 
   function boot() {
@@ -2711,10 +3617,11 @@
     syncSettingsUi();
     navigateTo(SCREENS.MAIN_MENU);
 
-    // Expose inspection & navigation hooks for debugging in browser DevTools
     globalScope.CableSheaveApp = {
       SCREENS,
       getState: () => gameState,
+      collision: CollisionSystem,
+      invalidateRenderCache: LayerCache.invalidate,
       navigateTo,
       startLevel,
       loadLevel,

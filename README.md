@@ -1,6 +1,6 @@
-# Cable-Sheave Calibration Challenge (Phase 2: Main Menu & Navigation)
+# Cable-Sheave Calibration Challenge (Phase 3: Mountain Tramway Environment)
 
-A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude mountain tramways. Phase 2 builds on the Phase 1 simulation foundation with an interactive Main Menu, JS state-driven screen navigation, 5 progressively unlocked mountain sectors, live background tramway scenery, hover/click audio-visual effects, Settings, Instructions, and a working Pause Menu.
+A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude mountain tramways. Phase 3 expands the world with distinct 5-level alpine environment themes, multi-layer parallax mountain depth, suspended platforms, narrow suspension bridges, dynamic weather particles, offscreen canvas caching, and standardized collision descriptors for all world objects.
 
 ## Folder Structure
 
@@ -12,10 +12,10 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 │   ├── audio/            # Reserved for external audio assets (Web Audio SFX built in)
 │   └── images/           # Reserved for future sprites & UI icons
 ├── levels/
-│   └── levels.js         # Blueprints for Levels 1-5 and terrain height utilities
+│   └── levels.js         # 5 level blueprints, environments, platforms, bridges & geometry utils
 ├── index.html            # Entry HTML page with 16:9 stage & screen overlays
 ├── style.css             # Responsive stage, glassmorphic menus, hover & click effects
-├── script.js             # Screen state machine, level locking, engine loop & renderer
+├── script.js             # Engine loop, multi-layer cached renderer, collision API & UI state
 └── README.md             # Setup and controls guide
 ```
 
@@ -26,22 +26,21 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 3. Open `index.html` and click **Go Live** in the bottom-right status bar (or right-click `index.html` and choose **Open with Live Server**).
 4. Alternatively, right-click `index.html` and open it directly in Chrome, Edge, or Firefox — no build tools or local dependencies are required.
 
-## Phase 2 Screens & Navigation
+## Phase 3 Environment Highlights
 
-- **Main Menu (`MAIN_MENU`)**: Displays **Cable-Sheave Calibration Challenge** over live animated mountain tramway scenery with **Play**, **Level Selection**, **Instructions**, **Settings**, and **Exit** buttons.
-- **Level Selection (`LEVEL_SELECT`)**: Shows all **5 playable sectors** (`LVL-01` through `LVL-05`). Levels 2–5 stay **locked** until the preceding sector is completed.
-- **Instructions (`INSTRUCTIONS`)**: Explains sheave calibration physics, controls, and color-coded alignment tolerances.
-- **Settings (`SETTINGS`)**: Toggle UI/calibration sound effects, master volume, default Telemetry HUD, engineering crosshair, reduced motion, or reset saved progression.
-- **Pause Menu (`PAUSED`)**: Press `Esc`, `Space`, `P`, or click `Pause`/`Menu` during gameplay to Resume, Restart Level, switch to Level Selection, view Instructions/Settings, or return to Main Menu.
-- **Exit (`EXIT`)**: Cleanly transitions to a standby exit screen with a shortcut back to the Main Menu.
+- **5 Distinct Level Environments**: Morning Glacial Basin (`LVL-01`), Golden Pine Ridges (`LVL-02`), Alpenglow Granite Pass (`LVL-03`), Misty Deep Canyon (`LVL-04`), and High-Altitude Storm Gale (`LVL-05`).
+- **Multi-Layer Parallax Depth & Offscreen Caching**: Distant sunlit peaks, mid-far ridges, drifting clouds, conifer ridges, atmospheric mist, and foreground terrain are cached into offscreen HiDPI layer buffers for smooth 60 FPS rendering.
+- **Suspended Platforms & Narrow Bridges**: Grounded alpine suspension bridges and wind-swaying observation/maintenance platforms integrated across all five sectors.
+- **Collision Compatibility**: Terrain polylines, terminal stations, towers, movable sheave saddles, suspended platforms, narrow bridges, boulders, beacons, cables, and the tram cabin all expose synchronized bounding boxes and geometry query helpers (`CableSheaveApp.collision`). Toggle visual collider bounds anytime with **`C`** or in **Settings**.
 
-## Controls (Phase 1 Preserved + Phase 2 Additions)
+## Controls (Phase 1 & 2 Preserved + Phase 3)
 
-- **Mouse Move / Click**: Inspect pointer coordinates on the canvas, select a support tower (`T1`–`T3`), or drag its sheave saddle vertically.
-- **`1` – `5` (or `L1`–`L5` buttons)**: Switch between unlocked level layouts.
+- **Mouse Move / Click**: Inspect pointer coordinates, select a support tower (`T1`–`T3`), or drag its sheave saddle vertically.
+- **`1` – `5` (or `L1`–`L5` buttons)**: Switch between unlocked level sectors.
 - **`A` / `D` or `Left` / `Right`**: Cycle through support towers in the active level.
 - **`W` / `S` or `Up` / `Down` (or `▲`/`▼` dock buttons)**: Adjust the selected tower's sheave saddle height toward the target guide band.
-- **`Enter` (or `Dispatch Tram` button)**: Once all towers are within tolerance, dispatch the tram to complete the sector and unlock the next level.
-- **`Space`, `P`, or `Esc`**: Open / resume the Pause Menu (and `Esc` navigates back from subscreens).
+- **`Enter` (or `Dispatch Tram` button)**: Dispatch the tram once all towers are aligned to complete the sector and unlock the next level.
+- **`Space`, `P`, or `Esc`**: Open / resume the Pause Menu (`Esc` also navigates back from subscreens).
+- **`C`**: Toggle live Collision Bounds Overlay.
 - **`R`**: Reset the active level state.
 - **`H`**: Toggle the on-canvas System Telemetry panel.

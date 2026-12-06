@@ -2,9 +2,11 @@
  * levels/levels.js
  * -----------------------------------------------------------------------------
  * Scalable data-driven level architecture for Cable-Sheave Calibration Challenge.
- * Preserves structured blueprints for 5 playable levels (Levels 1-5) using a
- * fixed 1280 x 720 logical coordinate system.
+ * Phase 3 adds distinct multi-layer mountain environment configurations,
+ * suspended platforms, narrow bridges, weather/atmosphere, and terrain/bridge
+ * geometry utilities compatible with collision detection.
  *
+ * Logical coordinate system: fixed 1280 x 720.
  * Loaded as a standard browser script before script.js so the project runs both
  * on VS Code Live Server (http://) and directly via local file (file://).
  */
@@ -14,7 +16,7 @@
 
   /**
    * Computes the interpolated ground Y coordinate along a terrain polyline.
-   * Ensures towers and stations always anchor cleanly to the mountain contour.
+   * Ensures towers, stations, bridges, and colliders anchor cleanly to terrain.
    *
    * @param {Array<{x: number, y: number}>} terrainPoints
    * @param {number} x
@@ -46,8 +48,67 @@
   }
 
   /**
-   * Five structured level blueprints designed for Phase 1 setup and ready for
-   * Phase 2+ calibration physics, cable tensioning, and scoring logic.
+   * Computes the outward unit surface normal along a terrain polyline at x.
+   * Useful for slope collision detection and prop alignment.
+   *
+   * @param {Array<{x: number, y: number}>} terrainPoints
+   * @param {number} x
+   * @returns {{nx: number, ny: number, slopeAngle: number}}
+   */
+  function getTerrainNormalAt(terrainPoints, x) {
+    if (!Array.isArray(terrainPoints) || terrainPoints.length < 2) {
+      return { nx: 0, ny: -1, slopeAngle: 0 };
+    }
+    const lastIndex = terrainPoints.length - 1;
+    let p1 = terrainPoints[0];
+    let p2 = terrainPoints[1];
+
+    if (x >= terrainPoints[lastIndex].x) {
+      p1 = terrainPoints[lastIndex - 1];
+      p2 = terrainPoints[lastIndex];
+    } else {
+      for (let i = 0; i < lastIndex; i += 1) {
+        if (x >= terrainPoints[i].x && x <= terrainPoints[i + 1].x) {
+          p1 = terrainPoints[i];
+          p2 = terrainPoints[i + 1];
+          break;
+        }
+      }
+    }
+
+    const dx = p2.x - p1.x || 1;
+    const dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy) || 1;
+    return {
+      nx: dy / len,
+      ny: -dx / len,
+      slopeAngle: Math.atan2(dy, dx)
+    };
+  }
+
+  /**
+   * Evaluates the Y coordinate along a narrow suspension bridge deck at x.
+   *
+   * @param {object} bridge Runtime bridge object containing x1, y1, x2, y2, sag
+   * @param {number} x
+   * @param {number} [swayOffsetY=0]
+   * @returns {number|null} Deck Y coordinate or null if x is outside bridge span
+   */
+  function getBridgeYAt(bridge, x, swayOffsetY = 0) {
+    if (!bridge || x < bridge.x1 || x > bridge.x2) {
+      return null;
+    }
+    const span = bridge.x2 - bridge.x1 || 1;
+    const t = Math.max(0, Math.min(1, (x - bridge.x1) / span));
+    const linearY = bridge.y1 + (bridge.y2 - bridge.y1) * t;
+    const sagOffset = 4 * t * (1 - t) * (bridge.sag || 0);
+    return linearY + sagOffset + swayOffsetY;
+  }
+
+  /**
+   * Five distinct level blueprints with dedicated mountain environment palettes,
+   * multi-layer parallax ridges, suspended platforms, narrow bridges, and
+   * collision-compatible geometry.
    */
   const GAME_LEVELS = [
     {
@@ -58,18 +119,74 @@
       difficulty: "Apprentice",
       parTimeSeconds: 45,
       environment: {
-        skyTop: "#153254",
-        skyMid: "#3c6e9c",
-        skyBottom: "#c4dceb",
-        sunColor: "rgba(255, 232, 184, 0.92)",
-        farPeakColor: "#537291",
-        midRidgeColor: "#28435b",
-        terrainTopColor: "#465969",
-        terrainBottomColor: "#1d2934",
-        snowCapColor: "#eef5fa",
+        themeName: "Morning Glacial Basin",
+        skyTop: "#143052",
+        skyMid: "#3c72a3",
+        skyBottom: "#cde3f0",
+        horizonGlowColor: "rgba(255, 240, 210, 0.32)",
+        sunX: 250,
+        sunY: 145,
+        sunRadius: 175,
+        sunColor: "rgba(255, 236, 188, 0.94)",
+        farPeakColor: "#537494",
+        farPeakShadeColor: "#405c78",
+        snowCapColor: "#f0f7fc",
+        farPeaks: [
+          { x: -40, y: 495 },
+          { x: 135, y: 245 },
+          { x: 295, y: 375 },
+          { x: 470, y: 205 },
+          { x: 645, y: 345 },
+          { x: 830, y: 185 },
+          { x: 1005, y: 325 },
+          { x: 1185, y: 155 },
+          { x: 1330, y: 310 }
+        ],
+        snowSummits: [
+          { apexX: 135, apexY: 245, leftX: 82, leftY: 318, rightX: 185, rightY: 300 },
+          { apexX: 470, apexY: 205, leftX: 405, leftY: 288, rightX: 525, rightY: 272 },
+          { apexX: 830, apexY: 185, leftX: 760, leftY: 274, rightX: 890, rightY: 256 },
+          { apexX: 1185, apexY: 155, leftX: 1110, leftY: 245, rightX: 1245, rightY: 230 }
+        ],
+        midFarRidgeColor: "#33526e",
+        midFarRidge: [
+          { x: 0, y: 465 },
+          { x: 210, y: 355 },
+          { x: 420, y: 410 },
+          { x: 650, y: 330 },
+          { x: 890, y: 385 },
+          { x: 1110, y: 265 },
+          { x: 1280, y: 280 }
+        ],
+        midRidgeColor: "#243e54",
+        treeColor: "#1d3347",
+        treeDensity: 26,
+        midRidge: [
+          { x: 0, y: 475 },
+          { x: 190, y: 410 },
+          { x: 375, y: 455 },
+          { x: 560, y: 370 },
+          { x: 760, y: 420 },
+          { x: 965, y: 318 },
+          { x: 1140, y: 272 },
+          { x: 1280, y: 250 }
+        ],
+        terrainTopColor: "#4b6173",
+        terrainBottomColor: "#1c2834",
+        terrainRimColor: "rgba(232, 244, 252, 0.55)",
+        rockAccentColor: "rgba(24, 37, 50, 0.45)",
+        snowRimThickness: 3.5,
+        mistColor: "rgba(218, 238, 250, 0.25)",
+        mistY: 500,
+        mistHeight: 115,
+        weatherType: "clear",
+        particleCount: 16,
+        particleColor: "rgba(255, 255, 255, 0.45)",
         windSpeedMs: 2.0,
         windDirection: 1,
-        cloudTint: "rgba(255, 255, 255, 0.72)"
+        cloudTint: "rgba(255, 255, 255, 0.78)",
+        cloudShadowTint: "rgba(186, 210, 230, 0.45)",
+        cloudCount: 4
       },
       stations: {
         base: { x: 120, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
@@ -98,6 +215,50 @@
           toleranceY: 6
         }
       ],
+      bridges: [
+        {
+          id: "B1",
+          kind: "narrow-bridge",
+          x1: 255,
+          y1Offset: -18,
+          x2: 465,
+          y2Offset: -18,
+          sag: 12,
+          plankCount: 14,
+          postHeight: 18,
+          swayAmplitude: 1.2,
+          swayPhase: 0.2,
+          deckColor: "#92623a",
+          cableColor: "#cbd5e1",
+          collidable: true
+        }
+      ],
+      platforms: [
+        {
+          id: "P1",
+          kind: "suspended-platform",
+          anchorMode: "cliff",
+          x: 912,
+          y: 416,
+          width: 92,
+          height: 12,
+          anchorX: 985,
+          anchorY: 396,
+          swayAmplitude: 1.0,
+          swayPhase: 0.7,
+          label: "OBS-1",
+          collidable: true
+        }
+      ],
+      sceneryProps: [
+        { id: "STR-1", kind: "stream", x: 315, width: 110 },
+        { id: "PINE-1", kind: "pine-cluster", x: 215, count: 3, scale: 0.9 },
+        { id: "PINE-2", kind: "pine-cluster", x: 525, count: 3, scale: 1.0 },
+        { id: "PINE-3", kind: "pine-cluster", x: 825, count: 4, scale: 0.95 },
+        { id: "CHALET-1", kind: "chalet", x: 748, scale: 0.9 },
+        { id: "ROCK-1", kind: "boulder", x: 495, radius: 13, collidable: true },
+        { id: "ROCK-2", kind: "boulder", x: 1020, radius: 14, collidable: true }
+      ],
       cable: {
         baseTensionKN: 48,
         minTensionKN: 30,
@@ -119,18 +280,73 @@
       difficulty: "Technician",
       parTimeSeconds: 60,
       environment: {
+        themeName: "Golden Pine Ridges",
         skyTop: "#132c4a",
-        skyMid: "#36658f",
-        skyBottom: "#bad5e6",
-        sunColor: "rgba(255, 224, 168, 0.9)",
-        farPeakColor: "#4b6987",
-        midRidgeColor: "#233c52",
-        terrainTopColor: "#3f5363",
-        terrainBottomColor: "#1a2530",
-        snowCapColor: "#e8f2f9",
+        skyMid: "#34698f",
+        skyBottom: "#cfe0d6",
+        horizonGlowColor: "rgba(255, 224, 155, 0.28)",
+        sunX: 390,
+        sunY: 125,
+        sunRadius: 165,
+        sunColor: "rgba(255, 224, 156, 0.92)",
+        farPeakColor: "#486882",
+        farPeakShadeColor: "#375269",
+        snowCapColor: "#ebf4fa",
+        farPeaks: [
+          { x: -30, y: 470 },
+          { x: 110, y: 270 },
+          { x: 265, y: 340 },
+          { x: 430, y: 185 },
+          { x: 615, y: 315 },
+          { x: 785, y: 215 },
+          { x: 965, y: 310 },
+          { x: 1150, y: 170 },
+          { x: 1320, y: 280 }
+        ],
+        snowSummits: [
+          { apexX: 110, apexY: 270, leftX: 60, leftY: 332, rightX: 160, rightY: 320 },
+          { apexX: 430, apexY: 185, leftX: 365, leftY: 268, rightX: 495, rightY: 256 },
+          { apexX: 785, apexY: 215, leftX: 725, leftY: 286, rightX: 845, rightY: 278 },
+          { apexX: 1150, apexY: 170, leftX: 1085, leftY: 248, rightX: 1215, rightY: 238 }
+        ],
+        midFarRidgeColor: "#2c4c61",
+        midFarRidge: [
+          { x: 0, y: 440 },
+          { x: 240, y: 340 },
+          { x: 480, y: 395 },
+          { x: 710, y: 325 },
+          { x: 950, y: 365 },
+          { x: 1165, y: 255 },
+          { x: 1280, y: 268 }
+        ],
+        midRidgeColor: "#203b49",
+        treeColor: "#17303b",
+        treeDensity: 20,
+        midRidge: [
+          { x: 0, y: 485 },
+          { x: 220, y: 400 },
+          { x: 430, y: 430 },
+          { x: 640, y: 375 },
+          { x: 865, y: 405 },
+          { x: 1045, y: 295 },
+          { x: 1280, y: 242 }
+        ],
+        terrainTopColor: "#3f5761",
+        terrainBottomColor: "#17242b",
+        terrainRimColor: "rgba(224, 240, 236, 0.48)",
+        rockAccentColor: "rgba(21, 35, 42, 0.45)",
+        snowRimThickness: 3,
+        mistColor: "rgba(220, 236, 228, 0.22)",
+        mistY: 470,
+        mistHeight: 110,
+        weatherType: "breeze",
+        particleCount: 22,
+        particleColor: "rgba(255, 246, 214, 0.42)",
         windSpeedMs: 4.5,
         windDirection: 1,
-        cloudTint: "rgba(250, 252, 255, 0.68)"
+        cloudTint: "rgba(255, 252, 245, 0.74)",
+        cloudShadowTint: "rgba(176, 198, 212, 0.42)",
+        cloudCount: 5
       },
       stations: {
         base: { x: 115, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
@@ -173,6 +389,64 @@
           toleranceY: 5
         }
       ],
+      bridges: [
+        {
+          id: "B1",
+          kind: "narrow-bridge",
+          x1: 516,
+          y1Offset: -18,
+          x2: 785,
+          y2Offset: -18,
+          sag: 16,
+          plankCount: 18,
+          postHeight: 20,
+          swayAmplitude: 1.8,
+          swayPhase: 0.5,
+          deckColor: "#9a6b42",
+          cableColor: "#cbd5e1",
+          collidable: true
+        }
+      ],
+      platforms: [
+        {
+          id: "P1",
+          kind: "suspended-platform",
+          anchorMode: "cliff",
+          x: 378,
+          y: 478,
+          width: 78,
+          height: 12,
+          anchorX: 432,
+          anchorY: 495,
+          swayAmplitude: 1.3,
+          swayPhase: 1.1,
+          label: "DECK-1",
+          collidable: true
+        },
+        {
+          id: "P2",
+          kind: "suspended-platform",
+          anchorMode: "cliff",
+          x: 970,
+          y: 332,
+          width: 84,
+          height: 12,
+          anchorX: 1028,
+          anchorY: 338,
+          swayAmplitude: 1.4,
+          swayPhase: 2.0,
+          label: "DECK-2",
+          collidable: true
+        }
+      ],
+      sceneryProps: [
+        { id: "PINE-1", kind: "pine-cluster", x: 225, count: 4, scale: 1.0 },
+        { id: "PINE-2", kind: "pine-cluster", x: 645, count: 4, scale: 0.95 },
+        { id: "PINE-3", kind: "pine-cluster", x: 925, count: 3, scale: 0.9 },
+        { id: "BEACON-1", kind: "beacon", x: 405, height: 26, collidable: true },
+        { id: "ROCK-1", kind: "boulder", x: 580, radius: 12, collidable: true },
+        { id: "ROCK-2", kind: "boulder", x: 725, radius: 13, collidable: true }
+      ],
       cable: {
         baseTensionKN: 54,
         minTensionKN: 35,
@@ -194,18 +468,72 @@
       difficulty: "Engineer",
       parTimeSeconds: 75,
       environment: {
-        skyTop: "#1a2844",
-        skyMid: "#475c82",
-        skyBottom: "#d7c8cf",
-        sunColor: "rgba(255, 206, 152, 0.88)",
-        farPeakColor: "#575f7b",
-        midRidgeColor: "#2d384f",
-        terrainTopColor: "#4b5161",
-        terrainBottomColor: "#1d212b",
-        snowCapColor: "#f2edf2",
+        themeName: "Alpenglow Granite Pass",
+        skyTop: "#1a2242",
+        skyMid: "#5b4e75",
+        skyBottom: "#e8aa91",
+        horizonGlowColor: "rgba(255, 168, 122, 0.34)",
+        sunX: 930,
+        sunY: 175,
+        sunRadius: 190,
+        sunColor: "rgba(255, 198, 146, 0.92)",
+        farPeakColor: "#575573",
+        farPeakShadeColor: "#403e59",
+        snowCapColor: "#fbe8e3",
+        farPeaks: [
+          { x: -40, y: 500 },
+          { x: 140, y: 235 },
+          { x: 315, y: 345 },
+          { x: 495, y: 175 },
+          { x: 660, y: 310 },
+          { x: 845, y: 155 },
+          { x: 1030, y: 270 },
+          { x: 1200, y: 138 },
+          { x: 1330, y: 260 }
+        ],
+        snowSummits: [
+          { apexX: 140, apexY: 235, leftX: 85, leftY: 306, rightX: 195, rightY: 294 },
+          { apexX: 495, apexY: 175, leftX: 430, leftY: 256, rightX: 560, rightY: 244 },
+          { apexX: 845, apexY: 155, leftX: 780, leftY: 238, rightX: 910, rightY: 226 },
+          { apexX: 1200, apexY: 138, leftX: 1135, leftY: 215, rightX: 1265, rightY: 205 }
+        ],
+        midFarRidgeColor: "#3c3b57",
+        midFarRidge: [
+          { x: 0, y: 475 },
+          { x: 255, y: 380 },
+          { x: 515, y: 350 },
+          { x: 745, y: 285 },
+          { x: 990, y: 260 },
+          { x: 1280, y: 205 }
+        ],
+        midRidgeColor: "#2a2e42",
+        treeColor: "#212538",
+        treeDensity: 30,
+        midRidge: [
+          { x: 0, y: 505 },
+          { x: 210, y: 455 },
+          { x: 430, y: 420 },
+          { x: 665, y: 355 },
+          { x: 895, y: 315 },
+          { x: 1110, y: 240 },
+          { x: 1280, y: 220 }
+        ],
+        terrainTopColor: "#545263",
+        terrainBottomColor: "#1b1d26",
+        terrainRimColor: "rgba(250, 224, 214, 0.45)",
+        rockAccentColor: "rgba(32, 31, 44, 0.55)",
+        snowRimThickness: 2.8,
+        mistColor: "rgba(244, 198, 178, 0.2)",
+        mistY: 430,
+        mistHeight: 115,
+        weatherType: "flurries",
+        particleCount: 34,
+        particleColor: "rgba(255, 238, 228, 0.65)",
         windSpeedMs: 7.5,
         windDirection: -1,
-        cloudTint: "rgba(255, 244, 240, 0.64)"
+        cloudTint: "rgba(255, 228, 216, 0.66)",
+        cloudShadowTint: "rgba(148, 126, 152, 0.45)",
+        cloudCount: 5
       },
       stations: {
         base: { x: 110, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
@@ -247,6 +575,63 @@
           toleranceY: 4.5
         }
       ],
+      bridges: [
+        {
+          id: "B1",
+          kind: "narrow-bridge",
+          x1: 475,
+          y1Offset: -18,
+          x2: 735,
+          y2Offset: -18,
+          sag: 14,
+          plankCount: 18,
+          postHeight: 19,
+          swayAmplitude: 2.1,
+          swayPhase: 0.9,
+          deckColor: "#78716c",
+          cableColor: "#e2e8f0",
+          collidable: true
+        }
+      ],
+      platforms: [
+        {
+          id: "P1",
+          kind: "suspended-platform",
+          anchorMode: "cliff",
+          x: 338,
+          y: 522,
+          width: 72,
+          height: 12,
+          anchorX: 392,
+          anchorY: 540,
+          swayAmplitude: 1.5,
+          swayPhase: 0.4,
+          label: "GRAN-1",
+          collidable: true
+        },
+        {
+          id: "P2",
+          kind: "suspended-platform",
+          anchorMode: "cliff",
+          x: 922,
+          y: 282,
+          width: 82,
+          height: 12,
+          anchorX: 985,
+          anchorY: 286,
+          swayAmplitude: 1.8,
+          swayPhase: 1.6,
+          label: "GRAN-2",
+          collidable: true
+        }
+      ],
+      sceneryProps: [
+        { id: "PINE-1", kind: "pine-cluster", x: 215, count: 3, scale: 0.85 },
+        { id: "PINE-2", kind: "pine-cluster", x: 870, count: 2, scale: 0.8 },
+        { id: "ROCK-1", kind: "boulder", x: 355, radius: 15, collidable: true },
+        { id: "ROCK-2", kind: "boulder", x: 635, radius: 14, collidable: true },
+        { id: "BEACON-1", kind: "beacon", x: 1020, height: 28, collidable: true }
+      ],
       cable: {
         baseTensionKN: 64,
         minTensionKN: 45,
@@ -268,18 +653,73 @@
       difficulty: "Senior Engineer",
       parTimeSeconds: 90,
       environment: {
-        skyTop: "#10253b",
-        skyMid: "#295477",
-        skyBottom: "#9ec4d8",
-        sunColor: "rgba(255, 229, 178, 0.86)",
-        farPeakColor: "#425f7a",
-        midRidgeColor: "#1f3548",
-        terrainTopColor: "#394d5c",
-        terrainBottomColor: "#141f28",
-        snowCapColor: "#e6f1f8",
+        themeName: "Misty Deep Canyon",
+        skyTop: "#0f243b",
+        skyMid: "#29587a",
+        skyBottom: "#a4cadc",
+        horizonGlowColor: "rgba(186, 230, 253, 0.25)",
+        sunX: 225,
+        sunY: 138,
+        sunRadius: 160,
+        sunColor: "rgba(255, 232, 184, 0.86)",
+        farPeakColor: "#3f5f7a",
+        farPeakShadeColor: "#2e485e",
+        snowCapColor: "#e6f2fa",
+        farPeaks: [
+          { x: -30, y: 485 },
+          { x: 165, y: 205 },
+          { x: 335, y: 345 },
+          { x: 515, y: 165 },
+          { x: 650, y: 330 },
+          { x: 825, y: 175 },
+          { x: 1015, y: 300 },
+          { x: 1185, y: 140 },
+          { x: 1320, y: 270 }
+        ],
+        snowSummits: [
+          { apexX: 165, apexY: 205, leftX: 105, leftY: 286, rightX: 225, rightY: 274 },
+          { apexX: 515, apexY: 165, leftX: 448, leftY: 254, rightX: 580, rightY: 242 },
+          { apexX: 825, apexY: 175, leftX: 760, leftY: 258, rightX: 888, rightY: 248 },
+          { apexX: 1185, apexY: 140, leftX: 1118, leftY: 224, rightX: 1248, rightY: 214 }
+        ],
+        midFarRidgeColor: "#254157",
+        midFarRidge: [
+          { x: 0, y: 455 },
+          { x: 260, y: 375 },
+          { x: 460, y: 465 },
+          { x: 645, y: 505 },
+          { x: 830, y: 445 },
+          { x: 1060, y: 290 },
+          { x: 1280, y: 250 }
+        ],
+        midRidgeColor: "#1b3142",
+        treeColor: "#142636",
+        treeDensity: 24,
+        midRidge: [
+          { x: 0, y: 470 },
+          { x: 220, y: 425 },
+          { x: 390, y: 495 },
+          { x: 640, y: 550 },
+          { x: 880, y: 430 },
+          { x: 1085, y: 295 },
+          { x: 1280, y: 245 }
+        ],
+        terrainTopColor: "#394f5e",
+        terrainBottomColor: "#111b24",
+        terrainRimColor: "rgba(212, 236, 248, 0.45)",
+        rockAccentColor: "rgba(18, 29, 38, 0.55)",
+        snowRimThickness: 3,
+        mistColor: "rgba(196, 226, 242, 0.34)",
+        mistY: 555,
+        mistHeight: 150,
+        weatherType: "mist",
+        particleCount: 40,
+        particleColor: "rgba(224, 242, 254, 0.45)",
         windSpeedMs: 11.5,
         windDirection: 1,
-        cloudTint: "rgba(240, 248, 255, 0.65)"
+        cloudTint: "rgba(240, 248, 255, 0.68)",
+        cloudShadowTint: "rgba(148, 178, 200, 0.45)",
+        cloudCount: 5
       },
       stations: {
         base: { x: 105, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
@@ -334,6 +774,66 @@
           toleranceY: 4
         }
       ],
+      platforms: [
+        {
+          id: "P1",
+          kind: "suspended-platform",
+          anchorMode: "tower",
+          towerId: "T2",
+          x: 640,
+          y: 488,
+          width: 112,
+          height: 14,
+          anchorX: 640,
+          anchorY: 488,
+          swayAmplitude: 0.6,
+          swayPhase: 0.0,
+          label: "CANYON-HUB",
+          collidable: true
+        }
+      ],
+      bridges: [
+        {
+          id: "B1",
+          kind: "narrow-bridge",
+          x1: 385,
+          y1Offset: -18,
+          x2: 586,
+          fixedY2: 492,
+          sag: 14,
+          plankCount: 14,
+          postHeight: 19,
+          swayAmplitude: 2.2,
+          swayPhase: 0.3,
+          deckColor: "#855e3c",
+          cableColor: "#cbd5e1",
+          collidable: true
+        },
+        {
+          id: "B2",
+          kind: "narrow-bridge",
+          x1: 694,
+          fixedY1: 492,
+          x2: 892,
+          y2Offset: -18,
+          sag: 14,
+          plankCount: 14,
+          postHeight: 19,
+          swayAmplitude: 2.2,
+          swayPhase: 1.5,
+          deckColor: "#855e3c",
+          cableColor: "#cbd5e1",
+          collidable: true
+        }
+      ],
+      sceneryProps: [
+        { id: "PINE-1", kind: "pine-cluster", x: 220, count: 3, scale: 0.9 },
+        { id: "PINE-2", kind: "pine-cluster", x: 1020, count: 3, scale: 0.85 },
+        { id: "BEACON-1", kind: "beacon", x: 380, height: 24, collidable: true },
+        { id: "BEACON-2", kind: "beacon", x: 895, height: 24, collidable: true },
+        { id: "ROCK-1", kind: "boulder", x: 560, radius: 14, collidable: true },
+        { id: "ROCK-2", kind: "boulder", x: 720, radius: 14, collidable: true }
+      ],
       cable: {
         baseTensionKN: 72,
         minTensionKN: 50,
@@ -355,18 +855,72 @@
       difficulty: "Master Calibrator",
       parTimeSeconds: 110,
       environment: {
-        skyTop: "#0e1a2d",
-        skyMid: "#233957",
-        skyBottom: "#67819d",
-        sunColor: "rgba(220, 232, 248, 0.55)",
-        farPeakColor: "#33475e",
-        midRidgeColor: "#1b2838",
-        terrainTopColor: "#334150",
-        terrainBottomColor: "#111720",
-        snowCapColor: "#dbe8f4",
+        themeName: "High-Altitude Storm Gale",
+        skyTop: "#0a1426",
+        skyMid: "#1e334f",
+        skyBottom: "#577291",
+        horizonGlowColor: "rgba(148, 197, 255, 0.18)",
+        sunX: 1015,
+        sunY: 118,
+        sunRadius: 150,
+        sunColor: "rgba(216, 232, 252, 0.56)",
+        farPeakColor: "#2f4359",
+        farPeakShadeColor: "#203042",
+        snowCapColor: "#dbe9f5",
+        farPeaks: [
+          { x: -40, y: 505 },
+          { x: 120, y: 215 },
+          { x: 295, y: 335 },
+          { x: 470, y: 155 },
+          { x: 645, y: 295 },
+          { x: 830, y: 135 },
+          { x: 1005, y: 255 },
+          { x: 1190, y: 115 },
+          { x: 1330, y: 245 }
+        ],
+        snowSummits: [
+          { apexX: 120, apexY: 215, leftX: 64, leftY: 290, rightX: 176, rightY: 280 },
+          { apexX: 470, apexY: 155, leftX: 405, leftY: 242, rightX: 535, rightY: 230 },
+          { apexX: 830, apexY: 135, leftX: 765, leftY: 222, rightX: 895, rightY: 212 },
+          { apexX: 1190, apexY: 115, leftX: 1122, leftY: 198, rightX: 1255, rightY: 188 }
+        ],
+        midFarRidgeColor: "#202f42",
+        midFarRidge: [
+          { x: 0, y: 475 },
+          { x: 230, y: 390 },
+          { x: 470, y: 430 },
+          { x: 705, y: 345 },
+          { x: 960, y: 280 },
+          { x: 1280, y: 195 }
+        ],
+        midRidgeColor: "#16212f",
+        treeColor: "#101a26",
+        treeDensity: 34,
+        midRidge: [
+          { x: 0, y: 500 },
+          { x: 205, y: 445 },
+          { x: 425, y: 480 },
+          { x: 650, y: 395 },
+          { x: 880, y: 335 },
+          { x: 1105, y: 235 },
+          { x: 1280, y: 205 }
+        ],
+        terrainTopColor: "#334252",
+        terrainBottomColor: "#0e151e",
+        terrainRimColor: "rgba(219, 234, 254, 0.6)",
+        rockAccentColor: "rgba(15, 23, 34, 0.6)",
+        snowRimThickness: 3.5,
+        mistColor: "rgba(166, 194, 224, 0.25)",
+        mistY: 465,
+        mistHeight: 140,
+        weatherType: "storm",
+        particleCount: 82,
+        particleColor: "rgba(232, 244, 255, 0.78)",
         windSpeedMs: 16.0,
         windDirection: -1,
-        cloudTint: "rgba(210, 224, 240, 0.58)"
+        cloudTint: "rgba(196, 214, 234, 0.58)",
+        cloudShadowTint: "rgba(92, 114, 142, 0.5)",
+        cloudCount: 6
       },
       stations: {
         base: { x: 100, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
@@ -421,6 +975,79 @@
           toleranceY: 3.5
         }
       ],
+      bridges: [
+        {
+          id: "B1",
+          kind: "narrow-bridge",
+          x1: 380,
+          y1Offset: -18,
+          x2: 585,
+          y2Offset: -18,
+          sag: 14,
+          plankCount: 15,
+          postHeight: 19,
+          swayAmplitude: 2.8,
+          swayPhase: 0.4,
+          deckColor: "#64748b",
+          cableColor: "#e2e8f0",
+          collidable: true
+        },
+        {
+          id: "B2",
+          kind: "narrow-bridge",
+          x1: 675,
+          y1Offset: -18,
+          x2: 888,
+          y2Offset: -18,
+          sag: 14,
+          plankCount: 15,
+          postHeight: 19,
+          swayAmplitude: 3.0,
+          swayPhase: 1.7,
+          deckColor: "#64748b",
+          cableColor: "#e2e8f0",
+          collidable: true
+        }
+      ],
+      platforms: [
+        {
+          id: "P1",
+          kind: "suspended-platform",
+          anchorMode: "cliff",
+          x: 278,
+          y: 526,
+          width: 68,
+          height: 12,
+          anchorX: 322,
+          anchorY: 540,
+          swayAmplitude: 2.2,
+          swayPhase: 0.6,
+          label: "STORM-1",
+          collidable: true
+        },
+        {
+          id: "P2",
+          kind: "suspended-platform",
+          anchorMode: "cliff",
+          x: 1032,
+          y: 238,
+          width: 82,
+          height: 12,
+          anchorX: 1085,
+          anchorY: 198,
+          swayAmplitude: 2.4,
+          swayPhase: 1.9,
+          label: "STORM-2",
+          collidable: true
+        }
+      ],
+      sceneryProps: [
+        { id: "BEACON-1", kind: "beacon", x: 195, height: 30, collidable: true },
+        { id: "BEACON-2", kind: "beacon", x: 658, height: 28, collidable: true },
+        { id: "BEACON-3", kind: "beacon", x: 1095, height: 30, collidable: true },
+        { id: "ROCK-1", kind: "boulder", x: 485, radius: 15, collidable: true },
+        { id: "ROCK-2", kind: "boulder", x: 792, radius: 14, collidable: true }
+      ],
       cable: {
         baseTensionKN: 82,
         minTensionKN: 60,
@@ -438,10 +1065,17 @@
 
   globalScope.GAME_LEVELS = GAME_LEVELS;
   globalScope.LevelUtils = {
-    getTerrainYAt
+    getTerrainYAt,
+    getTerrainNormalAt,
+    getBridgeYAt
   };
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { GAME_LEVELS, getTerrainYAt };
+    module.exports = {
+      GAME_LEVELS,
+      getTerrainYAt,
+      getTerrainNormalAt,
+      getBridgeYAt
+    };
   }
 })(typeof window !== "undefined" ? window : globalThis);
