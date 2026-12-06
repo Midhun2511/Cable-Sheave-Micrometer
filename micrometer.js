@@ -1,88 +1,58 @@
 /**
  * micrometer.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Phase 6: Micrometer Mechanism
+ * Cable-Sheave Calibration Challenge — Phase 6 + Phase 7
  *
- * A realistic 2D cable-sheave micrometer connected to the Phase 5 adjustable
- * bridge system. Provides sub-pixel deck positioning (±µm) via a rotating
- * thimble instrument that reads in millimeters.
- *
- * Features:
- *  1. Realistic 2D micrometer rendering (frame, barrel sleeve, rotating thimble,
- *     spindle, anvil, ratchet stop)
- *  2. Rotating measurement dial (50 ticks per revolution = 0.01 mm)
- *  3. Screw-thimble mechanism: 1 revolution = 0.5 mm
- *  4. Numeric readout in mm and µm
- *  5. Mouse dragging to rotate the thimble
- *  6. A/D keyboard controls for coarse thimble rotation
- *  7. W/S keyboard controls for fine ±1 µm adjustment
- *  8. Min/max measurement limits (0.000 mm – 25.000 mm)
- *  9. Visual calibration feedback (green/amber/red rings + tick highlight)
- * 10. Connected to AdjustableBridge.getDeckYOffsetMicrons / nudgeDeckMicrons
+ * Phase 6: physical micrometer with dial, thimble, drag + keyboard, limits.
+ * Phase 7: the reading is now reported to the bound bridge's calibration NODE
+ *          every time the thimble changes. The node evaluates SAFE/WARN/UNSAFE
+ *          against its target width/offset, produces an accuracy percentage,
+ *          and gates the marble release.
  */
 
 (function initializeMicrometer(globalScope) {
   "use strict";
 
-  // ---------------------------------------------------------------------------
-  // 1. Configuration
-  // ---------------------------------------------------------------------------
   const CFG = Object.freeze({
-    // Physical micrometer range
     MIN_MM: 0.0,
     MAX_MM: 25.0,
-    // One thimble revolution = 0.5 mm (standard 0-25 mm metric micrometer)
     MM_PER_REV: 0.5,
-    // 50 subdivisions per revolution → 0.01 mm per subdivision
     TICKS_PER_REV: 50,
-    // Conversion to the bridge system
     MICRONS_PER_MM: 1000,
-    // Controls
-    COARSE_STEP_MM: 0.01, // A / D — one full tick (10 µm)
-    FINE_STEP_MM: 0.001, // W / S — one micron
-    COARSE_KEY_HZ: 22, // A/D held: ticks per second
-    FINE_KEY_HZ: 18, // W/S held: micron steps per second
-    DRAG_MM_PER_PX: 0.002, // mouse drag sensitivity
-    // Visual
+    COARSE_STEP_MM: 0.01,
+    FINE_STEP_MM: 0.001,
+    COARSE_KEY_HZ: 22,
+    FINE_KEY_HZ: 18,
+    DRAG_MM_PER_PX: 0.002,
     COLOR_OK: "#10b981",
     COLOR_WARN: "#f59e0b",
     COLOR_BAD: "#ef4444",
     COLOR_NEUTRAL: "#38bdf8",
-    // Tolerance bands (mm) relative to bridge target
-    TOL_OK_MM: 0.003, // |Δ| <= 3 µm → in tolerance
-    TOL_WARN_MM: 0.015 // |Δ| <= 15 µm → warning
+    TOL_OK_MM: 0.003,
+    TOL_WARN_MM: 0.015
   });
 
-  // ---------------------------------------------------------------------------
-  // 2. State
-  // ---------------------------------------------------------------------------
   const state = {
-    // Current physical reading in mm (0..25)
     readingMM: 0,
     targetMM: 0,
-    // Thimble angle offset (radians) — the visual rotation of the rotating dial
     thimbleAngle: 0,
-    // Bridge linkage
-    bridgeIndex: null, // linked bridge index, or null = auto (selected)
-    lastBridgeReadingMM: 0,
-    // Input
+    bridgeIndex: null,
     dragging: false,
     dragStartX: 0,
     dragStartReadingMM: 0,
     hovered: false,
-    // Accumulators for keyboard
     coarseKeyAccum: 0,
     fineKeyAccum: 0,
-    // Status (derived each frame)
-    status: "OK", // OK | WARN | BAD | LIMIT
+    status: "OK",
     lastStatus: "OK",
-    // Visual pulse
     pulseTime: 0,
     // Hooks
     getBridge: null,
     nudgeBridgeMicrons: null,
     getSelectedBridgeIndex: null,
-    // Rendering bookkeeping
+    // Phase 7: report calibration readings back to the bridge node
+    reportCalibration: null,
+    // Rendering
     canvas: null,
     ctx: null,
     dpr: 1,
@@ -92,23 +62,15 @@
   // ---------------------------------------------------------------------------
   // 3. Host Wiring
   // ---------------------------------------------------------------------------
-  /**
-   * @param {Object} host
-   * @param {() => object|null} host.getBridge          returns current bridge
-   * @param {(microns:number, index?:number) => void} host.nudgeBridgeMicrons
-   * @param {() => number} host.getSelectedBridgeIndex
-   */
   function attach(host) {
     state.getBridge = (host && host.getBridge) || null;
     state.nudgeBridgeMicrons = (host && host.nudgeBridgeMicrons) || null;
     state.getSelectedBridgeIndex = (host && host.getSelectedBridgeIndex) || null;
+    state.reportCalibration = (host && host.reportCalibration) || null;
     state.initialized = true;
     syncFromBridge();
   }
 
-  /**
-   * Register the HUD canvas that displays the micrometer dial.
-   */
   function bindCanvas(canvasEl) {
     if (!canvasEl) return;
     state.canvas = canvasEl;
@@ -138,17 +100,32 @@
       state.targetMM = 0;
       return;
     }
-    // Bridge deckOffset is in px (positive = raised above guide).
-    // We map: readingMM = bridge.deckOffset (in mm — 1 px == 1 mm conceptually)
-    // so that a 20 px misalignment reads as 20.000 mm. The micrometer then nudges
-    // the bridge by (deltaMM * 1000) microns, which AdjustableBridge converts
-    // back to px using MICRONS_PER_PIXEL.
     state.readingMM = clamp(bridge.deckOffset, CFG.MIN_MM, CFG.MAX_MM);
     state.targetMM = bridge.targetDeckOffset;
-    // Thimble angle derived from reading
-    const revs = (state.readingMM / CFG.MM_PER_REV);
-    state.thimbleAngle = revs * Math.PI * 2;
+    state.thimbleAngle = (state.readingMM / CFG.MM_PER_REV) * Math.PI * 2;
     updateStatus();
+    pushCalibrationReading();
+  }
+
+  /**
+   * Phase 7: build a reading object { measuredWidthPx, measuredOffsetPx }
+   * and deliver it to the bridge's calibration node via `state.reportCalibration`.
+   */
+  function pushCalibrationReading() {
+    if (!state.reportCalibration) return;
+    const bridge = resolveBridge();
+    if (!bridge) return;
+    try {
+      state.reportCalibration(bridge.id, {
+        // Reading is reported in "mm" units → converted back to px via the
+        // bridge's own conversion, so the value matches `deckOffset` and
+        // `current.widthPx` semantics. When the player is measuring the
+        // width, they physically set the span via the bridge panel; the
+        // micrometer closes the loop by committing the current span width.
+        measuredWidthPx: bridge.current ? bridge.current.widthPx : state.readingMM,
+        measuredOffsetPx: bridge.deckOffset
+      });
+    } catch (_e) { /* ignore host errors */ }
   }
 
   function applyReadingToBridge(newReadingMM) {
@@ -159,19 +136,18 @@
     if (deltaMM === 0) return;
 
     state.readingMM = clamped;
-    const revs = state.readingMM / CFG.MM_PER_REV;
-    state.thimbleAngle = revs * Math.PI * 2;
+    state.thimbleAngle = (state.readingMM / CFG.MM_PER_REV) * Math.PI * 2;
 
-    // Convert delta mm → µm → bridge nudge
     if (state.nudgeBridgeMicrons) {
       const microns = Math.round(deltaMM * CFG.MICRONS_PER_MM);
       if (microns !== 0) {
         try {
           state.nudgeBridgeMicrons(microns, state.bridgeIndex == null ? undefined : state.bridgeIndex);
-        } catch (_e) { /* ignore host errors */ }
+        } catch (_e) { /* ignore */ }
       }
     }
     updateStatus();
+    pushCalibrationReading();
   }
 
   // ---------------------------------------------------------------------------
@@ -202,27 +178,19 @@
     if (next === state.readingMM) return;
     applyReadingToBridge(next);
   }
-
   function coarseIncrease() { nudge(CFG.COARSE_STEP_MM); }
   function coarseDecrease() { nudge(-CFG.COARSE_STEP_MM); }
   function fineIncrease() { nudge(CFG.FINE_STEP_MM); }
   function fineDecrease() { nudge(-CFG.FINE_STEP_MM); }
-
-  function resetToZero() {
-    applyReadingToBridge(CFG.MIN_MM);
-  }
-
-  function setReadingMM(mm) {
-    applyReadingToBridge(clamp(mm, CFG.MIN_MM, CFG.MAX_MM));
-  }
-
+  function resetToZero() { applyReadingToBridge(CFG.MIN_MM); }
+  function setReadingMM(mm) { applyReadingToBridge(clamp(mm, CFG.MIN_MM, CFG.MAX_MM)); }
   function setBridgeIndex(index) {
     state.bridgeIndex = index == null ? null : Number(index);
     syncFromBridge();
   }
 
   // ---------------------------------------------------------------------------
-  // 7. Input — Mouse Drag
+  // 7. Mouse Drag
   // ---------------------------------------------------------------------------
   function bindMouse() {
     const canvasEl = state.canvas;
@@ -255,32 +223,20 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 8. Update Loop
+  // 8. Update
   // ---------------------------------------------------------------------------
-  /**
-   * @param {number} dt
-   * @param {Object} opts
-   * @param {boolean} opts.coarseUp    - A / Left held
-   * @param {boolean} opts.coarseDown  - D / Right held
-   * @param {boolean} opts.fineUp      - W / Up held
-   * @param {boolean} opts.fineDown    - S / Down held
-   */
   function update(dt, opts) {
     if (!state.initialized) return;
     if (!isFinite(dt) || dt <= 0) return;
-
-    // Pulse animation decay
     if (state.pulseTime > 0) state.pulseTime = Math.max(0, state.pulseTime - dt);
 
-    // Keyboard continuous adjustment
     if (opts) {
       if (opts.coarseUp) {
         state.coarseKeyAccum += dt * CFG.COARSE_KEY_HZ;
         const steps = Math.floor(state.coarseKeyAccum);
         if (steps > 0) { coarseIncrease(); state.coarseKeyAccum -= steps; }
-      } else {
-        state.coarseKeyAccum = 0;
-      }
+      } else { state.coarseKeyAccum = 0; }
+
       if (opts.coarseDown) {
         state.coarseKeyAccum += dt * CFG.COARSE_KEY_HZ;
         const steps = Math.floor(state.coarseKeyAccum);
@@ -290,9 +246,8 @@
         state.fineKeyAccum += dt * CFG.FINE_KEY_HZ;
         const steps = Math.floor(state.fineKeyAccum);
         if (steps > 0) { fineIncrease(); state.fineKeyAccum -= steps; }
-      } else {
-        state.fineKeyAccum = 0;
-      }
+      } else { state.fineKeyAccum = 0; }
+
       if (opts.fineDown) {
         state.fineKeyAccum += dt * CFG.FINE_KEY_HZ;
         const steps = Math.floor(state.fineKeyAccum);
@@ -300,7 +255,6 @@
       }
     }
 
-    // Keep in sync with the linked bridge (in case other systems nudged it)
     const bridge = resolveBridge();
     if (bridge) {
       const bridgeMM = bridge.deckOffset;
@@ -308,15 +262,15 @@
         state.readingMM = bridgeMM;
         state.thimbleAngle = (state.readingMM / CFG.MM_PER_REV) * Math.PI * 2;
         updateStatus();
+        pushCalibrationReading();
       }
       state.targetMM = bridge.targetDeckOffset;
     }
-
     draw();
   }
 
   // ---------------------------------------------------------------------------
-  // 9. Rendering — Realistic 2D micrometer
+  // 9. Draw (Phase 6 renderer preserved verbatim)
   // ---------------------------------------------------------------------------
   function draw() {
     const ctx = state.ctx;
@@ -330,19 +284,16 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
-    // Layout
     const cx = W * 0.34;
     const cy = H * 0.5;
     const thimbleR = Math.min(H * 0.36, W * 0.16);
     const sleeveW = thimbleR * 1.6;
     const spindleW = thimbleR * 2.2;
 
-    // ---------- Barrel sleeve ----------
     const sleeveX = cx + thimbleR * 0.6;
     const sleeveY = cy - thimbleR * 0.55;
     const sleeveH = thimbleR * 1.1;
 
-    // Sleeve body (dark metal)
     const sleeveGrad = ctx.createLinearGradient(sleeveX, sleeveY, sleeveX, sleeveY + sleeveH);
     sleeveGrad.addColorStop(0, "#8894a4");
     sleeveGrad.addColorStop(0.45, "#4b5765");
@@ -351,12 +302,10 @@
     roundRect(ctx, sleeveX, sleeveY, sleeveW, sleeveH, 4);
     ctx.fill();
 
-    // Sleeve highlight
     ctx.fillStyle = "rgba(255,255,255,0.18)";
     roundRect(ctx, sleeveX + 3, sleeveY + 2, sleeveW - 6, sleeveH * 0.18, 2);
     ctx.fill();
 
-    // ---------- Spindle (extends right from sleeve) ----------
     const spY = cy - thimbleR * 0.2;
     const spH = thimbleR * 0.4;
     const spGrad = ctx.createLinearGradient(sleeveX, spY, sleeveX, spY + spH);
@@ -366,42 +315,31 @@
     ctx.fillStyle = spGrad;
     ctx.fillRect(sleeveX + sleeveW, spY, spindleW, spH);
 
-    // Anvil (measurement face)
     ctx.fillStyle = "#1f2937";
     ctx.fillRect(sleeveX + sleeveW + spindleW, spY - 1, 4, spH + 2);
 
-    // Ratchet stop at far right
     ctx.fillStyle = "#5b6670";
     roundRect(ctx, sleeveX + sleeveW + spindleW + 4, spY - 2, 8, spH + 4, 2);
     ctx.fill();
 
-    // ---------- Thimble (rotating) ----------
     ctx.save();
     ctx.translate(cx, cy);
 
-    // Thimble base (dark ring behind)
     const thimbleBaseGrad = ctx.createRadialGradient(0, 0, thimbleR * 0.2, 0, 0, thimbleR);
     thimbleBaseGrad.addColorStop(0, "#2a333f");
     thimbleBaseGrad.addColorStop(1, "#0e141c");
     ctx.fillStyle = thimbleBaseGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, thimbleR + 3, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, thimbleR + 3, 0, Math.PI * 2); ctx.fill();
 
-    // Rotate the thimble by its angle
     ctx.rotate(state.thimbleAngle);
 
-    // Thimble face
     const faceGrad = ctx.createRadialGradient(-thimbleR * 0.3, -thimbleR * 0.4, thimbleR * 0.1, 0, 0, thimbleR);
     faceGrad.addColorStop(0, "#eef4fb");
     faceGrad.addColorStop(0.5, "#aab8c8");
     faceGrad.addColorStop(1, "#5a6675");
     ctx.fillStyle = faceGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, thimbleR, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, thimbleR, 0, Math.PI * 2); ctx.fill();
 
-    // Tick marks (50 subdivisions)
     const ticks = CFG.TICKS_PER_REV;
     for (let i = 0; i < ticks; i += 1) {
       const ang = (i / ticks) * Math.PI * 2 - Math.PI / 2;
@@ -416,40 +354,24 @@
       ctx.stroke();
     }
 
-    // Spindle axis line
     ctx.strokeStyle = "rgba(15,30,48,0.5)";
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, -thimbleR * 0.15);
-    ctx.lineTo(0, thimbleR * 0.15);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -thimbleR * 0.15); ctx.lineTo(0, thimbleR * 0.15); ctx.stroke();
 
-    // Center cap
     ctx.fillStyle = "#0e141c";
-    ctx.beginPath();
-    ctx.arc(0, 0, thimbleR * 0.14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#8a95a4";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
+    ctx.beginPath(); ctx.arc(0, 0, thimbleR * 0.14, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#8a95a4"; ctx.lineWidth = 1; ctx.stroke();
     ctx.restore();
 
-    // ---------- Status ring around thimble ----------
     const statusColor = statusToColor(state.status);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.strokeStyle = statusColor;
     ctx.lineWidth = 2.5;
-    if (state.pulseTime > 0) {
-      ctx.globalAlpha = 0.4 + 0.6 * Math.sin((1 - state.pulseTime / 0.35) * Math.PI);
-    }
-    ctx.beginPath();
-    ctx.arc(0, 0, thimbleR + 6, 0, Math.PI * 2);
-    ctx.stroke();
+    if (state.pulseTime > 0) ctx.globalAlpha = 0.4 + 0.6 * Math.sin((1 - state.pulseTime / 0.35) * Math.PI);
+    ctx.beginPath(); ctx.arc(0, 0, thimbleR + 6, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
 
-    // ---------- Numeric readout ----------
     ctx.save();
     const readout = formatMM(state.readingMM);
     ctx.font = "700 15px 'Courier New', monospace";
@@ -471,8 +393,7 @@
   function roundRect(ctx, x, y, w, h, r) {
     const rr = Math.min(r, w * 0.5, h * 0.5);
     ctx.beginPath();
-    ctx.moveTo(x + rr, y);
-    ctx.lineTo(x + w - rr, y);
+    ctx.moveTo(x + rr, y); ctx.lineTo(x + w - rr, y);
     ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
     ctx.lineTo(x + w, y + h - rr);
     ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
@@ -490,9 +411,9 @@
     return CFG.COLOR_NEUTRAL;
   }
 
-  function formatMM(mm) {
-    return mm.toFixed(3);
-  }
+  function formatMM(mm) { return mm.toFixed(3); }
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
   // ---------------------------------------------------------------------------
   // 10. Accessors
@@ -505,19 +426,11 @@
   function isDragging() { return state.dragging; }
   function getCFG() { return CFG; }
 
-  // ---------------------------------------------------------------------------
-  // 11. Export
-  // ---------------------------------------------------------------------------
   globalScope.Micrometer = {
-    attach,
-    bindCanvas,
-    update,
-    draw,
-    // Adjusters
+    attach, bindCanvas, update, draw,
     coarseIncrease, coarseDecrease,
     fineIncrease, fineDecrease,
     resetToZero, setReadingMM, setBridgeIndex,
-    // Accessors
     getReadingMM, getTargetMM, getStatus,
     getReadingMicrons, getErrorMicrons,
     isDragging, getCFG

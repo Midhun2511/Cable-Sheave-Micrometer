@@ -1882,3 +1882,46 @@ body.reduced-motion *::before {
   .bottom-gameplay-bar { flex-wrap: wrap; max-width: calc(100% - 32px); }
   .micrometer-dock { min-width: 240px; }
 }
+/* === PHASE 7: Calibration Node Panel === */
+.calibration-node-panel {
+  background: rgba(167, 139, 250, 0.08);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.dock-badge--node {
+  background: rgba(167, 139, 250, 0.22);
+  color: #a78bfa;
+}
+.dock-badge--node.is-aligned {
+  background: rgba(16, 185, 129, 0.28);
+  color: #10b981;
+}
+.release-marble-btn {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.release-marble-btn.is-ready {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(16, 185, 129, 0.85);
+  color: #d1fae5;
+}
+.release-marble-btn.is-ready:hover {
+  background: rgba(16, 185, 129, 0.42);
+}
+.release-marble-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

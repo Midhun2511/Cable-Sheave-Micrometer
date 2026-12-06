@@ -1,23 +1,17 @@
 /**
  * script.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Phases 1–6 Core Engine.
- * Phase 6 adds the Cable-Sheave Micrometer (see micrometer.js) which provides
- * ±µm precision adjustments to bridge deck offsets from Phase 5.
+ * Cable-Sheave Calibration Challenge — Phases 1–7 Core Engine.
+ * Phase 7: bridge calibration logic (micrometer → target width + alignment).
  */
 
 (function initializeGame(globalScope) {
   "use strict";
 
   const CONFIG = {
-    LOGICAL_WIDTH: 1280,
-    LOGICAL_HEIGHT: 720,
-    MAX_DELTA_SECONDS: 0.05,
-    TOWER_HIT_RADIUS: 44,
-    TOWER_ADJUST_SPEED: 48,
-    MIN_LEVEL_ARCHITECTURE: 5,
-    DISPATCH_SPEED: 0.42,
-    MENU_TRAM_SPEED: 0.055,
+    LOGICAL_WIDTH: 1280, LOGICAL_HEIGHT: 720,
+    MAX_DELTA_SECONDS: 0.05, TOWER_HIT_RADIUS: 44, TOWER_ADJUST_SPEED: 48,
+    MIN_LEVEL_ARCHITECTURE: 5, DISPATCH_SPEED: 0.42, MENU_TRAM_SPEED: 0.055,
     MAX_WEATHER_PARTICLES: 90,
     STORAGE_PROGRESS_KEY: "csc_challenge_progress_v1",
     STORAGE_SETTINGS_KEY: "csc_challenge_settings_v1"
@@ -34,6 +28,7 @@
     showCrosshair: true, showColliders: false, reducedMotion: false
   });
 
+  // --- DOM refs -----------------------------------------------------------
   const gameContainer = document.getElementById("game-container");
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas ? canvas.getContext("2d") : null;
@@ -65,6 +60,8 @@
   const btnMarbleJump = document.getElementById("btn-marble-jump");
   const btnMarbleReset = document.getElementById("btn-marble-reset");
   const btnMarbleMode = document.getElementById("btn-marble-mode");
+  // Phase 7: marble release button
+  const btnMarbleRelease = document.getElementById("btn-marble-release");
 
   const bridgeDock = document.getElementById("bridge-dock");
   const dockBridgeBadge = document.getElementById("dock-bridge-badge");
@@ -81,7 +78,15 @@
   const btnBridgeStiffer = document.getElementById("btn-bridge-stiffer");
   const btnBridgeLoosen = document.getElementById("btn-bridge-loosen");
 
-  // Phase 6 Micrometer Dock
+  // Phase 7 Calibration node HUD (inside bridge dock)
+  const dockNodeBadge = document.getElementById("dock-node-badge");
+  const dockNodeReading = document.getElementById("dock-node-reading");
+  const dockNodeTarget = document.getElementById("dock-node-target");
+  const dockNodeStatus = document.getElementById("dock-node-status");
+  const dockNodeAccuracy = document.getElementById("dock-node-accuracy");
+  const btnNodeCommit = document.getElementById("btn-node-commit");
+  const btnNodeClear = document.getElementById("btn-node-clear");
+
   const micrometerDock = document.getElementById("micrometer-dock");
   const micrometerCanvas = document.getElementById("micrometer-canvas");
   const dockMicrometerBadge = document.getElementById("dock-micrometer-badge");
@@ -117,10 +122,8 @@
   const levelCardsGrid = document.getElementById("level-cards-grid");
   const levelsProgressSummary = document.getElementById("levels-progress-summary");
   const levelsBtnBack = document.getElementById("levels-btn-back");
-
   const instructionsBtnBack = document.getElementById("instructions-btn-back");
   const instructionsBtnPlay = document.getElementById("instructions-btn-play");
-
   const settingsBtnBack = document.getElementById("settings-btn-back");
   const settingSfx = document.getElementById("setting-sfx");
   const settingVolume = document.getElementById("setting-volume");
@@ -174,12 +177,9 @@
     ? LevelUtils.getBridgeYAt
     : function fallbackBridgeY() { return null; };
 
-  // ---------------------------------------------------------------------------
-  // 2. Audio (extended with micrometer tick)
-  // ---------------------------------------------------------------------------
+  // --- Audio -------------------------------------------------------------
   const AudioFX = (function createAudioFx() {
-    let audioCtx = null;
-    let lastHoverTime = 0;
+    let audioCtx = null, lastHoverTime = 0;
     function getContext() {
       const Ctor = globalScope.AudioContext || globalScope.webkitAudioContext;
       if (!Ctor) return null;
@@ -190,71 +190,51 @@
     function playTone(freq, duration, type, gainPeak, delay) {
       const s = gameState.settings;
       if (!s || !s.sfxEnabled || s.volume <= 0) return;
-      const ac = getContext();
-      if (!ac) return;
+      const ac = getContext(); if (!ac) return;
       const startAt = ac.currentTime + (delay || 0);
-      const osc = ac.createOscillator();
-      const gain = ac.createGain();
+      const osc = ac.createOscillator(), gain = ac.createGain();
       const vol = clamp(s.volume, 0, 1) * gainPeak;
       osc.type = type || "sine";
       osc.frequency.setValueAtTime(freq, startAt);
       gain.gain.setValueAtTime(0.0001, startAt);
       gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), startAt + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
-      osc.connect(gain);
-      gain.connect(ac.destination);
-      osc.start(startAt);
-      osc.stop(startAt + duration + 0.02);
+      osc.connect(gain); gain.connect(ac.destination);
+      osc.start(startAt); osc.stop(startAt + duration + 0.02);
     }
     function play(kind) {
       const now = globalScope.performance ? globalScope.performance.now() : Date.now();
-      if (kind === "hover") {
-        if (now - lastHoverTime < 65) return;
-        lastHoverTime = now; playTone(620, 0.045, "triangle", 0.045, 0);
-      } else if (kind === "click") {
-        playTone(520, 0.06, "sine", 0.1, 0); playTone(760, 0.05, "triangle", 0.06, 0.02);
-      } else if (kind === "locked") {
-        playTone(210, 0.09, "sawtooth", 0.08, 0); playTone(165, 0.12, "sawtooth", 0.08, 0.07);
-      } else if (kind === "pause") {
-        playTone(440, 0.08, "triangle", 0.09, 0); playTone(330, 0.1, "triangle", 0.08, 0.06);
-      } else if (kind === "aligned") {
-        playTone(587.33, 0.09, "sine", 0.1, 0); playTone(880, 0.14, "sine", 0.11, 0.06);
-      } else if (kind === "complete") {
+      if (kind === "hover") { if (now - lastHoverTime < 65) return; lastHoverTime = now; playTone(620, 0.045, "triangle", 0.045, 0); }
+      else if (kind === "click") { playTone(520, 0.06, "sine", 0.1, 0); playTone(760, 0.05, "triangle", 0.06, 0.02); }
+      else if (kind === "locked") { playTone(210, 0.09, "sawtooth", 0.08, 0); playTone(165, 0.12, "sawtooth", 0.08, 0.07); }
+      else if (kind === "pause") { playTone(440, 0.08, "triangle", 0.09, 0); playTone(330, 0.1, "triangle", 0.08, 0.06); }
+      else if (kind === "aligned") { playTone(587.33, 0.09, "sine", 0.1, 0); playTone(880, 0.14, "sine", 0.11, 0.06); }
+      else if (kind === "complete") {
         playTone(523.25, 0.12, "triangle", 0.12, 0);
         playTone(659.25, 0.12, "triangle", 0.12, 0.09);
         playTone(783.99, 0.14, "triangle", 0.13, 0.18);
         playTone(1046.5, 0.25, "sine", 0.14, 0.27);
-      } else if (kind === "marbleHop") {
-        playTone(880, 0.08, "sine", 0.08, 0); playTone(1320, 0.06, "sine", 0.05, 0.04);
-      } else if (kind === "marbleLand") { playTone(220, 0.06, "sine", 0.06, 0); }
-      else if (kind === "marbleFall") {
-        playTone(330, 0.15, "sawtooth", 0.07, 0); playTone(180, 0.25, "sawtooth", 0.07, 0.1);
-      } else if (kind === "marbleReset") {
-        playTone(600, 0.06, "sine", 0.08, 0); playTone(900, 0.08, "sine", 0.06, 0.05);
-      } else if (kind === "bridgeSafe") {
-        playTone(660, 0.08, "sine", 0.08, 0); playTone(990, 0.1, "sine", 0.06, 0.05);
-      } else if (kind === "bridgeWarn") { playTone(400, 0.12, "triangle", 0.06, 0); }
-      else if (kind === "bridgeUnsafe") { playTone(220, 0.18, "sawtooth", 0.07, 0); }
-      else if (kind === "micrometerTick") {
-        playTone(1400, 0.012, "square", 0.028, 0);
-      } else if (kind === "micrometerStop") {
-        playTone(320, 0.16, "triangle", 0.09, 0); playTone(220, 0.2, "sawtooth", 0.06, 0.05);
-      } else if (kind === "micrometerOk") {
-        playTone(1200, 0.06, "sine", 0.08, 0); playTone(1800, 0.08, "sine", 0.06, 0.04);
       }
+      else if (kind === "marbleHop") { playTone(880, 0.08, "sine", 0.08, 0); playTone(1320, 0.06, "sine", 0.05, 0.04); }
+      else if (kind === "marbleLand") { playTone(220, 0.06, "sine", 0.06, 0); }
+      else if (kind === "marbleFall") { playTone(330, 0.15, "sawtooth", 0.07, 0); playTone(180, 0.25, "sawtooth", 0.07, 0.1); }
+      else if (kind === "marbleReset") { playTone(600, 0.06, "sine", 0.08, 0); playTone(900, 0.08, "sine", 0.06, 0.05); }
+      else if (kind === "bridgeSafe") { playTone(660, 0.08, "sine", 0.08, 0); playTone(990, 0.1, "sine", 0.06, 0.05); }
+      else if (kind === "bridgeWarn") { playTone(400, 0.12, "triangle", 0.06, 0); }
+      else if (kind === "bridgeUnsafe") { playTone(220, 0.18, "sawtooth", 0.07, 0); }
+      else if (kind === "micrometerTick") { playTone(1400, 0.012, "square", 0.028, 0); }
+      else if (kind === "micrometerStop") { playTone(320, 0.16, "triangle", 0.09, 0); playTone(220, 0.2, "sawtooth", 0.06, 0.05); }
+      else if (kind === "micrometerOk") { playTone(1200, 0.06, "sine", 0.08, 0); playTone(1800, 0.08, "sine", 0.06, 0.04); }
+      // Phase 7
+      else if (kind === "nodeSafe") { playTone(740, 0.07, "sine", 0.09, 0); playTone(1480, 0.09, "sine", 0.06, 0.05); }
+      else if (kind === "nodeUnsafe") { playTone(300, 0.12, "sawtooth", 0.07, 0); }
     }
     return { play };
   })();
 
-  // ---------------------------------------------------------------------------
-  // 3. Persistence helpers
-  // ---------------------------------------------------------------------------
+  // --- Persistence helpers ----------------------------------------------
   function readStorageJson(key) {
-    try {
-      if (!globalScope.localStorage) return null;
-      const raw = globalScope.localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : null;
-    } catch (_e) { return null; }
+    try { if (!globalScope.localStorage) return null; const raw = globalScope.localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (_e) { return null; }
   }
   function writeStorageJson(key, value) {
     try { if (globalScope.localStorage) globalScope.localStorage.setItem(key, JSON.stringify(value)); } catch (_e) {}
@@ -311,9 +291,7 @@
     return pool;
   }
 
-  // ---------------------------------------------------------------------------
-  // 4. Level runtime
-  // ---------------------------------------------------------------------------
+  // --- Level runtime -----------------------------------------------------
   function createLevelRuntime(levelIndex) {
     const blueprint = LEVEL_CATALOG[levelIndex] || LEVEL_CATALOG[0];
     const terrain = blueprint.terrainPoints.map((pt) => ({ ...pt }));
@@ -322,13 +300,10 @@
     const towers = blueprint.towers.map((tower) => {
       const groundY = getTerrainYAt(terrain, tower.x);
       return {
-        id: tower.id, x: tower.x, groundY,
-        baseTopY: groundY - tower.height, height: tower.height,
+        id: tower.id, x: tower.x, groundY, baseTopY: groundY - tower.height, height: tower.height,
         sheaveCount: tower.sheaveCount, sheaveRadius: tower.sheaveRadius,
         offsetY: tower.initialOffsetY, initialOffsetY: tower.initialOffsetY,
-        targetOffsetY: tower.targetOffsetY,
-        minOffsetY: tower.minOffsetY, maxOffsetY: tower.maxOffsetY,
-        toleranceY: tower.toleranceY
+        targetOffsetY: tower.targetOffsetY, minOffsetY: tower.minOffsetY, maxOffsetY: tower.maxOffsetY, toleranceY: tower.toleranceY
       };
     });
     const bridges = (blueprint.bridges || []).map((b) => {
@@ -340,12 +315,7 @@
       const maxY = Math.max(y1, y2) + (b.sag || 0);
       return {
         ...b, groundY1, groundY2, y1, y2, swayY: 0,
-        collider: {
-          id: b.id, kind: "narrow-bridge",
-          x: b.x1, y: minY, width: b.x2 - b.x1,
-          height: Math.max(10, maxY - minY + 10),
-          collidable: b.collidable !== false
-        }
+        collider: { id: b.id, kind: "narrow-bridge", x: b.x1, y: minY, width: b.x2 - b.x1, height: Math.max(10, maxY - minY + 10), collidable: b.collidable !== false }
       };
     });
     const platforms = (blueprint.platforms || []).map((p) => {
@@ -353,11 +323,7 @@
       return {
         ...p, baseX: p.x, baseY: p.y, currentX: p.x, currentY: p.y, swayY: 0,
         resolvedAnchorY: typeof p.anchorY === "number" ? p.anchorY : terrainAnchorY,
-        collider: {
-          id: p.id, kind: "suspended-platform",
-          x: p.x - p.width * 0.5, y: p.y, width: p.width, height: p.height,
-          collidable: p.collidable !== false
-        }
+        collider: { id: p.id, kind: "suspended-platform", x: p.x - p.width * 0.5, y: p.y, width: p.width, height: p.height, collidable: p.collidable !== false }
       };
     });
     const sceneryProps = (blueprint.sceneryProps || []).map((prop) => {
@@ -367,10 +333,8 @@
     });
     const runtimeLevel = {
       id: blueprint.id, code: blueprint.code, name: blueprint.name,
-      subtitle: blueprint.subtitle, difficulty: blueprint.difficulty,
-      parTimeSeconds: blueprint.parTimeSeconds,
-      environment: { ...blueprint.environment },
-      terrainPoints: terrain,
+      subtitle: blueprint.subtitle, difficulty: blueprint.difficulty, parTimeSeconds: blueprint.parTimeSeconds,
+      environment: { ...blueprint.environment }, terrainPoints: terrain,
       stations: {
         base: { ...blueprint.stations.base, groundY: baseTerrainY, bullwheelX: blueprint.stations.base.x + 18, bullwheelY: baseTerrainY - blueprint.stations.base.height + 10 },
         summit: { ...blueprint.stations.summit, groundY: summitTerrainY, bullwheelX: blueprint.stations.summit.x - 18, bullwheelY: summitTerrainY - blueprint.stations.summit.height + 10 }
@@ -392,14 +356,15 @@
     const initialLevel = totalLevels > 0 ? createLevelRuntime(0) : null;
     const cloudCount = initialLevel ? initialLevel.environment.cloudCount : 4;
     return {
-      phase: "PHASE_6_MICROMETER",
-      screen: SCREENS.MAIN_MENU, returnScreen: SCREENS.MAIN_MENU,
-      status: "MENU", isPaused: false,
+      phase: "PHASE_7_BRIDGE_CALIBRATION",
+      screen: SCREENS.MAIN_MENU, returnScreen: SCREENS.MAIN_MENU, status: "MENU", isPaused: false,
       currentLevelIndex: 0, previewLevelIndex: null, totalLevels,
       architectureValid: totalLevels >= CONFIG.MIN_LEVEL_ARCHITECTURE,
       levelProgress, activeLevel: initialLevel, previewLevel: null,
       levelTimerSeconds: 0, lastCompletionStats: null,
       selectedTowerIndex: 0, wasAllAligned: false,
+      // Phase 7: marble release flag
+      marbleReleased: false,
       tram: {
         spanProgress: 0.42, menuProgress: 0.72, menuDirection: 1,
         isDispatching: false, dispatchProgress: 0,
@@ -420,28 +385,21 @@
       },
       settings,
       ui: { showTelemetry: settings.showTelemetryDefault, hoveredTowerIndex: -1, resetArmed: false, toastTimerId: null },
-      micrometer: { lastStatus: "OK", lastLogTime: 0 },
       rafId: null
     };
   }
 
   const gameState = createInitialGameState();
 
-  // ---------------------------------------------------------------------------
-  // 5. Colliders
-  // ---------------------------------------------------------------------------
+  // --- Colliders ---------------------------------------------------------
   function syncLevelColliders(level, tramState) {
     if (!level) return;
     const col = level.colliders;
     const pts = level.terrainPoints;
     let minTerrainY = CONFIG.LOGICAL_HEIGHT;
     for (let i = 0; i < pts.length; i += 1) if (pts[i].y < minTerrainY) minTerrainY = pts[i].y;
-    col.terrain = {
-      id: "terrain-surface", kind: "terrain-polyline", points: pts,
-      bounds: { x: 0, y: minTerrainY, width: CONFIG.LOGICAL_WIDTH, height: CONFIG.LOGICAL_HEIGHT - minTerrainY }
-    };
-    const base = level.stations.base;
-    const summit = level.stations.summit;
+    col.terrain = { id: "terrain-surface", kind: "terrain-polyline", points: pts, bounds: { x: 0, y: minTerrainY, width: CONFIG.LOGICAL_WIDTH, height: CONFIG.LOGICAL_HEIGHT - minTerrainY } };
+    const base = level.stations.base, summit = level.stations.summit;
     col.stations = [
       { id: "station-base", kind: "station", x: base.x - base.width * 0.5 - 8, y: base.groundY - base.height, width: base.width + 16, height: base.height + 6, bullwheel: { x: base.bullwheelX, y: base.bullwheelY, radius: base.bullwheelRadius } },
       { id: "station-summit", kind: "station", x: summit.x - summit.width * 0.5 - 8, y: summit.groundY - summit.height, width: summit.width + 16, height: summit.height + 6, bullwheel: { x: summit.bullwheelX, y: summit.bullwheelY, radius: summit.bullwheelRadius } }
@@ -474,13 +432,8 @@
     col.props = [];
     (level.sceneryProps || []).forEach((prop) => {
       if (!prop.collidable) return;
-      if (prop.kind === "boulder") {
-        const r = prop.radius || 12;
-        col.props.push({ id: prop.id, kind: "obstacle-boulder", shape: "circle", x: prop.x - r, y: prop.y - r * 1.3, width: r * 2, height: r * 1.4, cx: prop.x, cy: prop.y - r * 0.55, radius: r });
-      } else if (prop.kind === "beacon") {
-        const h = prop.height || 26;
-        col.props.push({ id: prop.id, kind: "obstacle-beacon", shape: "aabb", x: prop.x - 6, y: prop.y - h, width: 12, height: h });
-      }
+      if (prop.kind === "boulder") { const r = prop.radius || 12; col.props.push({ id: prop.id, kind: "obstacle-boulder", shape: "circle", x: prop.x - r, y: prop.y - r * 1.3, width: r * 2, height: r * 1.4, cx: prop.x, cy: prop.y - r * 0.55, radius: r }); }
+      else if (prop.kind === "beacon") { const h = prop.height || 26; col.props.push({ id: prop.id, kind: "obstacle-beacon", shape: "aabb", x: prop.x - 6, y: prop.y - h, width: 12, height: h }); }
     });
     const anchors = getCableAnchors(level);
     col.cables = buildCableSpans(anchors, level.cable.sagFactor).map((span, idx) => ({ id: `cable-span-${idx}`, kind: "cable-span", spanIndex: idx, p0: span.p0, ctrl: span.ctrl, p2: span.p2 }));
@@ -505,9 +458,7 @@
     }
   };
 
-  // ---------------------------------------------------------------------------
-  // 6. Layer Cache
-  // ---------------------------------------------------------------------------
+  // --- Layer cache -------------------------------------------------------
   const LayerCache = (function createLayerCache() {
     let farCanvas = null, farCtx = null, midCanvas = null, midCtx = null, lastKey = "";
     function createBuffer(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
@@ -533,15 +484,12 @@
       midCtx.clearRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       paintMidgroundRidge(midCtx, level); paintAtmosphericMist(midCtx, level);
       paintForegroundTerrain(midCtx, level); paintStaticSceneryProps(midCtx, level);
-      lastKey = key;
-      return true;
+      lastKey = key; return true;
     }
     return { ensureBaked, invalidate, getFarCanvas: () => farCanvas, getMidGroundCanvas: () => midCanvas };
   })();
 
-  // ---------------------------------------------------------------------------
-  // 7. Progression & navigation
-  // ---------------------------------------------------------------------------
+  // --- Progression -------------------------------------------------------
   function isLevelUnlocked(i) { const e = gameState.levelProgress[i]; return Boolean(e && e.unlocked); }
   function getContinueLevelIndex() {
     const next = gameState.levelProgress.findIndex((e) => e.unlocked && !e.completed);
@@ -564,17 +512,12 @@
   }
   function computeBridgeMetrics() {
     if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.computeMetrics) return globalScope.AdjustableBridge.computeMetrics();
-    return { total: 0, safe: 0, warn: 0, unsafe: 0, allSafe: false, accuracyPct: 0 };
+    return { total: 0, safe: 0, warn: 0, unsafe: 0, unknown: 0, allSafe: false, allCalibrated: false, calibratedCount: 0, accuracyPct: 0 };
   }
   function computeMicrometerMetrics() {
     if (!globalScope.Micrometer) return { errorMicrons: 0, readingMM: 0, status: "OK", precisionMicrons: 999 };
     const err = Math.abs(globalScope.Micrometer.getErrorMicrons());
-    return {
-      errorMicrons: err,
-      readingMM: globalScope.Micrometer.getReadingMM(),
-      status: globalScope.Micrometer.getStatus(),
-      precisionMicrons: err
-    };
+    return { errorMicrons: err, readingMM: globalScope.Micrometer.getReadingMM(), status: globalScope.Micrometer.getStatus(), precisionMicrons: err };
   }
   function showToast(message, variant) {
     if (!toastBanner) return;
@@ -601,7 +544,7 @@
     else if (targetScreen === SCREENS.PAUSED) { gameState.isPaused = true; gameState.status = "PAUSED"; }
     else { gameState.isPaused = false; gameState.status = "MENU"; }
     if (options.playSound) AudioFX.play(options.playSound);
-    syncScreenUi(); syncDomHud(); syncCalibrationDock(); syncMarbleDock(); syncBridgeDock(); syncMicrometerDock();
+    syncScreenUi(); syncDomHud(); syncCalibrationDock(); syncMarbleDock(); syncBridgeDock(); syncMicrometerDock(); syncNodeDock();
   }
   function syncSceneryForLevel(level) {
     if (!level) return;
@@ -624,6 +567,7 @@
     gameState.ui.hoveredTowerIndex = -1;
     gameState.wasAllAligned = false;
     gameState.levelTimerSeconds = 0;
+    gameState.marbleReleased = false;
     gameState.tram.spanProgress = 0.42;
     gameState.tram.isDispatching = false;
     gameState.tram.dispatchProgress = 0;
@@ -633,17 +577,10 @@
       gameState.levelProgress[levelIndex].attempts += 1;
       saveProgress();
     }
-    if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.rebuild) {
-      globalScope.AdjustableBridge.rebuild();
-    }
-    // Phase 6: resync micrometer with the fresh bridge state
-    if (globalScope.Micrometer && globalScope.Micrometer.setBridgeIndex) {
-      globalScope.Micrometer.setBridgeIndex(null);
-    }
-    if (globalScope.RollingMarble && globalScope.RollingMarble.reset) {
-      globalScope.RollingMarble.reset();
-    }
-    syncDomHud(); syncCalibrationDock(); syncMarbleDock(); syncBridgeDock(); syncMicrometerDock();
+    if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.rebuild) globalScope.AdjustableBridge.rebuild();
+    if (globalScope.Micrometer && globalScope.Micrometer.setBridgeIndex) globalScope.Micrometer.setBridgeIndex(null);
+    if (globalScope.RollingMarble && globalScope.RollingMarble.reset) globalScope.RollingMarble.reset();
+    syncDomHud(); syncCalibrationDock(); syncMarbleDock(); syncBridgeDock(); syncMicrometerDock(); syncNodeDock();
     return true;
   }
   function startLevel(i) { if (!loadLevel(i, { countAttempt: true })) return false; navigateTo(SCREENS.PLAYING); return true; }
@@ -659,13 +596,48 @@
     syncDomHud();
   }
   function toggleTelemetry() { gameState.ui.showTelemetry = !gameState.ui.showTelemetry; syncDomHud(); }
+
+  // --- Phase 7: Marble release gating -----------------------------------
+  function canReleaseMarble() {
+    const bridge = globalScope.AdjustableBridge;
+    if (!bridge || !bridge.isCalibrationSafe) return true;
+    return bridge.isCalibrationSafe();
+  }
+  function releaseMarble() {
+    if (gameState.screen !== SCREENS.PLAYING) return;
+    if (!canReleaseMarble()) {
+      AudioFX.play("locked");
+      showToast("Bridge calibration UNSAFE — align all nodes to SAFE before releasing marble", "warning");
+      return;
+    }
+    if (gameState.marbleReleased) {
+      showToast("Marble already released — press B to reset", "warning");
+      return;
+    }
+    gameState.marbleReleased = true;
+    AudioFX.play("nodeSafe");
+    showToast("Marble released — bridge calibrated!", "success");
+    syncMarbleDock(); syncNodeDock();
+  }
+  function resetMarble() {
+    gameState.marbleReleased = false;
+    if (globalScope.RollingMarble && globalScope.RollingMarble.reset) globalScope.RollingMarble.reset();
+    AudioFX.play("marbleReset");
+    syncMarbleDock(); syncNodeDock();
+  }
+
+  // --- Dispatch ---------------------------------------------------------
   function dispatchTram() {
     const level = gameState.activeLevel;
     if (!level || gameState.screen !== SCREENS.PLAYING || gameState.tram.isDispatching) return;
     const towerMetrics = computeCalibrationMetrics(level);
     const bridgeMetrics = computeBridgeMetrics();
     if (!towerMetrics.allAligned) { AudioFX.play("locked"); showToast("Align every tower within tolerance before dispatching", "warning"); return; }
-    if (bridgeMetrics.total > 0 && !bridgeMetrics.allSafe) { AudioFX.play("locked"); showToast("Bridge decks not calibrated — marble may fall", "warning"); return; }
+    if (bridgeMetrics.total > 0 && !bridgeMetrics.allCalibrated) {
+      AudioFX.play("locked");
+      showToast("Bridge calibration nodes not SAFE — commit readings first", "warning");
+      return;
+    }
     gameState.tram.isDispatching = true;
     gameState.tram.dispatchProgress = gameState.tram.spanProgress / Math.max(1, level.towers.length + 1);
     AudioFX.play("aligned");
@@ -677,8 +649,10 @@
     if (!level) return;
     const t = computeCalibrationMetrics(level);
     const b = computeBridgeMetrics();
-    const m = computeMicrometerMetrics();
-    const combinedAcc = b.total > 0 ? Math.round((t.accuracyPct + b.accuracyPct) * 0.5) : t.accuracyPct;
+    const overallAccuracy = globalScope.AdjustableBridge && globalScope.AdjustableBridge.getOverallAccuracyPct
+      ? globalScope.AdjustableBridge.getOverallAccuracyPct()
+      : b.accuracyPct;
+    const combinedAcc = Math.round((t.accuracyPct + overallAccuracy) / 2);
     const entry = gameState.levelProgress[idx];
     if (entry) { entry.completed = true; entry.bestAccuracyPct = Math.max(entry.bestAccuracyPct, combinedAcc); }
     let unlockedNext = null;
@@ -689,7 +663,8 @@
       accuracyPct: combinedAcc, timeSeconds: gameState.levelTimerSeconds,
       alignedCount: t.alignedCount, totalTowers: t.totalCount,
       bridgesAligned: b.safe, bridgesTotal: b.total,
-      micrometerPrecision: m.precisionMicrons,
+      nodesSafe: b.calibratedCount,
+      micrometerPrecision: computeMicrometerMetrics().precisionMicrons,
       unlockedNextLevel: unlockedNext
     };
     AudioFX.play("complete");
@@ -709,9 +684,7 @@
     showToast("Progress reset — Levels 2–5 are locked again", "success");
   }
 
-  // ---------------------------------------------------------------------------
-  // 8. UI sync
-  // ---------------------------------------------------------------------------
+  // --- UI sync ----------------------------------------------------------
   function syncScreenUi() {
     Object.entries(screenOverlays).forEach(([name, el]) => {
       if (!el) return;
@@ -770,16 +743,9 @@
       const footerLeft = isCompleted ? `Best: ${prog.bestAccuracyPct}%` : isUnlocked ? level.difficulty : `Requires ${prevCode}`;
       const footerCta = isUnlocked ? (isCompleted ? "Replay Sector →" : "Launch Sector →") : "Locked";
       card.innerHTML = `
-        <div class="level-card-top">
-          <span class="level-code-badge">${level.code}</span>
-          <span class="level-state-pill ${stateClass}">${stateIcon}<span>${stateText}</span></span>
-        </div>
+        <div class="level-card-top"><span class="level-code-badge">${level.code}</span><span class="level-state-pill ${stateClass}">${stateIcon}<span>${stateText}</span></span></div>
         <div class="level-card-body"><h3>${level.name}</h3><p>${level.subtitle}</p></div>
-        <div class="level-specs">
-          <span>${level.towers.length} ${level.towers.length === 1 ? "Pylon" : "Pylons"}</span>
-          <span>Wind ${level.environment.windSpeedMs.toFixed(1)} m/s</span>
-          <span>${level.environment.themeName || level.difficulty}</span>
-        </div>
+        <div class="level-specs"><span>${level.towers.length} Pylons</span><span>Wind ${level.environment.windSpeedMs.toFixed(1)} m/s</span><span>${level.environment.themeName || level.difficulty}</span></div>
         <div class="level-card-footer"><span>${footerLeft}</span><span class="level-launch-cta">${footerCta}</span></div>
       `;
       card.addEventListener("mouseenter", () => { if (isUnlocked) { AudioFX.play("hover"); gameState.previewLevelIndex = idx; gameState.previewLevel = createLevelRuntime(idx); syncSceneryForLevel(gameState.previewLevel); } });
@@ -793,7 +759,7 @@
     const guide = document.createElement("div");
     guide.className = "level-guide-card";
     guide.innerHTML = `<div><div class="guide-eyebrow">SECTOR UNLOCK PROTOCOL</div><h3>Sequential Progression</h3></div>
-      <p>Calibrate every pylon&rsquo;s sheave saddle, align every bridge deck, and zero the micrometer before dispatching the tram.</p>
+      <p>Calibrate every pylon saddle, align every bridge deck, and commit each calibration NODE to SAFE before releasing the marble and dispatching the tram.</p>
       <div class="level-guide-stats"><span>Completed: ${completed}/${gameState.totalLevels}</span><span>Unlocked: ${unlocked}/${gameState.totalLevels}</span></div>`;
     levelCardsGrid.appendChild(guide);
   }
@@ -814,8 +780,8 @@
     const b = computeBridgeMetrics();
     const m = computeMicrometerMetrics();
     if (pauseLevelSubtitle) pauseLevelSubtitle.textContent = `${level.code} · ${level.name} (${level.difficulty})`;
-    if (pauseCalibrationSummary) pauseCalibrationSummary.textContent = t.allAligned ? `${t.alignedCount} / ${t.totalCount} Towers Aligned · Ready to Dispatch` : `${t.alignedCount} / ${t.totalCount} Towers Within Tolerance`;
-    if (pauseBridgeSummary) pauseBridgeSummary.textContent = b.total > 0 ? (b.allSafe ? `All ${b.total} Bridges Safely Aligned` : `${b.safe} / ${b.total} Bridges Safely Aligned`) : "No bridges in this sector";
+    if (pauseCalibrationSummary) pauseCalibrationSummary.textContent = t.allAligned ? `${t.alignedCount} / ${t.totalCount} Towers Aligned` : `${t.alignedCount} / ${t.totalCount} Towers Within Tolerance`;
+    if (pauseBridgeSummary) pauseBridgeSummary.textContent = b.total > 0 ? `${b.calibratedCount} / ${b.total} Calibration Nodes SAFE` : "No bridges in this sector";
     if (pauseMicrometerSummary) pauseMicrometerSummary.textContent = `Micrometer: ${m.readingMM.toFixed(3)} mm · Δ ${m.errorMicrons} µm (${m.status})`;
   }
   function syncLevelCompleteUi() {
@@ -827,7 +793,7 @@
     if (completeAccuracy) completeAccuracy.textContent = `${s.accuracyPct}%`;
     if (completeTime) completeTime.textContent = `${s.timeSeconds.toFixed(1)}s`;
     if (completeTowers) completeTowers.textContent = `${s.alignedCount} / ${s.totalTowers}`;
-    if (completeBridges) completeBridges.textContent = `${s.bridgesAligned} / ${s.bridgesTotal}`;
+    if (completeBridges) completeBridges.textContent = `${s.nodesSafe} / ${s.bridgesTotal} nodes`;
     if (completeMicrometer) completeMicrometer.textContent = `±${s.micrometerPrecision} µm`;
     if (completeBtnNext) completeBtnNext.hidden = !s.unlockedNextLevel;
   }
@@ -841,10 +807,10 @@
     if (dockAlignmentSummary) { dockAlignmentSummary.textContent = m.allAligned ? `All ${m.totalCount} Towers Aligned!` : `${m.alignedCount} / ${m.totalCount} Towers Aligned`; dockAlignmentSummary.classList.toggle("is-aligned", m.allAligned); }
     if (btnDispatchTram) {
       const bm = computeBridgeMetrics();
-      const canDispatch = m.allAligned && !gameState.tram.isDispatching && (bm.total === 0 || bm.allSafe);
+      const canDispatch = m.allAligned && !gameState.tram.isDispatching && (bm.total === 0 || bm.allCalibrated);
       btnDispatchTram.disabled = !canDispatch;
       btnDispatchTram.classList.toggle("is-ready", canDispatch);
-      btnDispatchTram.textContent = gameState.tram.isDispatching ? "Dispatching Tram to Summit..." : canDispatch ? "Dispatch Tram (Enter)" : "Align All Towers & Bridges";
+      btnDispatchTram.textContent = gameState.tram.isDispatching ? "Dispatching Tram to Summit..." : canDispatch ? "Dispatch Tram (Enter)" : "Align Towers & Calibrate Bridges";
     }
   }
   function syncMarbleDock() {
@@ -870,12 +836,20 @@
       btnMarbleMode.textContent = drive ? "Drive: ON" : "Drive";
       btnMarbleMode.classList.toggle("is-toggled", drive);
     }
+    // Phase 7: marble release button
+    if (btnMarbleRelease) {
+      const safe = canReleaseMarble();
+      btnMarbleRelease.disabled = !safe || gameState.marbleReleased;
+      btnMarbleRelease.classList.toggle("is-ready", safe && !gameState.marbleReleased);
+      btnMarbleRelease.classList.toggle("is-danger", !safe);
+      btnMarbleRelease.textContent = gameState.marbleReleased ? "Marble Released" : safe ? "Release Marble" : "Calibration Unsafe";
+    }
   }
   function syncBridgeDock() {
     const mod = globalScope.AdjustableBridge;
     if (!mod) return;
     const b = mod.getSelected ? mod.getSelected() : null;
-    const metrics = mod.computeMetrics ? mod.computeMetrics() : { total: 0, safe: 0 };
+    const metrics = mod.computeMetrics ? mod.computeMetrics() : { total: 0, safe: 0, calibratedCount: 0 };
     if (dockBridgeBadge && b) dockBridgeBadge.textContent = b.code || `B${b.index + 1}`;
     if (dockBridgeOffset && b) {
       const sign = b.deckOffset >= 0 ? "+" : "";
@@ -884,14 +858,49 @@
     }
     if (dockBridgeStability && b) dockBridgeStability.textContent = `Stability: ${Math.round(b.stability)}%`;
     if (dockBridgeState && b) {
-      dockBridgeState.textContent = `STATE: ${b.state}`;
-      dockBridgeState.classList.toggle("is-aligned", b.state === "SAFE");
-      dockBridgeState.classList.toggle("is-warning", b.state === "WARN");
-      dockBridgeState.classList.toggle("is-danger", b.state === "UNSAFE");
+      const st = b.calibration ? b.calibration.status : b.state;
+      dockBridgeState.textContent = `NODE: ${st}`;
+      dockBridgeState.classList.toggle("is-aligned", st === "SAFE");
+      dockBridgeState.classList.toggle("is-warning", st === "WARN");
+      dockBridgeState.classList.toggle("is-danger", st === "UNSAFE");
     }
     if (dockBridgeHint) {
-      dockBridgeHint.textContent = b ? (b.state === "SAFE" ? "Deck aligned — marble safe to cross" : `Align deck to dashed guide (${metrics.safe}/${metrics.total} safe)`) : "No bridges in this sector";
+      dockBridgeHint.textContent = b
+        ? (b.calibration && b.calibration.status === "SAFE"
+            ? "Node SAFE — marble can be released"
+            : `Commit readings: ${metrics.calibratedCount}/${metrics.total} nodes safe`)
+        : "No bridges in this sector";
     }
+  }
+  // Phase 7: calibration node HUD
+  function syncNodeDock() {
+    const mod = globalScope.AdjustableBridge;
+    if (!mod) return;
+    const b = mod.getSelected ? mod.getSelected() : null;
+    const c = b && b.calibration ? b.calibration : null;
+    if (!c) return;
+    if (dockNodeBadge) {
+      dockNodeBadge.textContent = c.id;
+      dockNodeBadge.classList.toggle("is-aligned", c.status === "SAFE");
+    }
+    if (dockNodeReading) {
+      const w = isFinite(c.measuredWidthPx) ? `${c.measuredWidthPx.toFixed(1)} px` : "—";
+      const o = isFinite(c.measuredOffsetPx) ? `${c.measuredOffsetPx.toFixed(1)} px` : "—";
+      dockNodeReading.textContent = `W: ${w} · H: ${o}`;
+    }
+    if (dockNodeTarget) dockNodeTarget.textContent = `Target W:${c.targetWidthPx} H:${c.targetDeckOffsetPx} · ±${c.widthTolerancePx}/±${c.offsetTolerancePx}`;
+    if (dockNodeStatus) {
+      dockNodeStatus.textContent = `STATE: ${c.status}`;
+      dockNodeStatus.classList.toggle("is-aligned", c.status === "SAFE");
+      dockNodeStatus.classList.toggle("is-warning", c.status === "WARN");
+      dockNodeStatus.classList.toggle("is-danger", c.status === "UNSAFE");
+    }
+    if (dockNodeAccuracy) dockNodeAccuracy.textContent = `Accuracy: ${c.accuracyPct}%`;
+    if (btnNodeCommit) {
+      btnNodeCommit.disabled = !b;
+      btnNodeCommit.classList.toggle("is-ready", c.status === "SAFE");
+    }
+    if (btnNodeClear) btnNodeClear.disabled = !b;
   }
   function syncMicrometerDock() {
     const mod = globalScope.Micrometer;
@@ -900,9 +909,7 @@
     const target = mod.getTargetMM();
     const status = mod.getStatus();
     const errMicrons = mod.getErrorMicrons();
-    if (dockMicrometerBadge) {
-      dockMicrometerBadge.classList.toggle("is-aligned", status === "OK");
-    }
+    if (dockMicrometerBadge) dockMicrometerBadge.classList.toggle("is-aligned", status === "OK");
     if (dockMicrometerReading) dockMicrometerReading.textContent = `${reading.toFixed(3)} mm`;
     if (dockMicrometerTarget) dockMicrometerTarget.textContent = `Target: ${target.toFixed(3)} mm (Δ ${errMicrons >= 0 ? "+" : ""}${errMicrons} µm)`;
     if (dockMicrometerState) {
@@ -912,11 +919,10 @@
       dockMicrometerState.classList.toggle("is-danger", status === "BAD" || status === "LIMIT");
     }
     if (dockMicrometerHint) {
-      const hint = status === "OK" ? "Deck within micrometer tolerance"
+      dockMicrometerHint.textContent = status === "OK" ? "Deck within micrometer tolerance"
         : status === "WARN" ? "Approaching tolerance limit"
         : status === "LIMIT" ? "Thimble at measurement limit"
         : "Out of tolerance — refine deck position";
-      dockMicrometerHint.textContent = hint;
     }
   }
   function syncDomHud() {
@@ -960,9 +966,7 @@
     button.addEventListener("click", (event) => { spawnClickRipple(button, event); AudioFX.play("click"); handler(event); button.blur(); });
   }
 
-  // ---------------------------------------------------------------------------
-  // 9. Canvas sizing & helpers
-  // ---------------------------------------------------------------------------
+  // --- Canvas sizing ----------------------------------------------------
   function resizeCanvas() {
     const rect = gameContainer.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -984,8 +988,7 @@
   }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function findHoveredTower(x, y) {
-    const level = gameState.activeLevel;
-    if (!level) return -1;
+    const level = gameState.activeLevel; if (!level) return -1;
     let idx = -1, dist = CONFIG.TOWER_HIT_RADIUS;
     level.towers.forEach((tower, i) => {
       const sy = tower.baseTopY + tower.offsetY;
@@ -1006,9 +1009,7 @@
     gameState.wasAllAligned = m.allAligned;
   }
 
-  // ---------------------------------------------------------------------------
-  // 10. Input handlers
-  // ---------------------------------------------------------------------------
+  // --- Input handlers ----------------------------------------------------
   function setupEventListeners() {
     canvas.addEventListener("mousemove", (event) => {
       const pos = clientToLogicalCoords(event.clientX, event.clientY);
@@ -1062,7 +1063,6 @@
       if (preventKeys.includes(event.code)) event.preventDefault();
       gameState.input.keys[event.code] = true;
       gameState.input.lastKeyPressed = event.key === " " ? "Space" : event.key;
-
       if (globalScope.RollingMarble && globalScope.RollingMarble.isDriveMode()) {
         if (event.code === "KeyA" || event.code === "ArrowLeft") globalScope.RollingMarble.setInput("left", true);
         else if (event.code === "KeyD" || event.code === "ArrowRight") globalScope.RollingMarble.setInput("right", true);
@@ -1085,9 +1085,7 @@
 
     globalScope.addEventListener("blur", () => {
       gameState.input.keys = Object.create(null);
-      gameState.input.mouse.isDown = false;
-      gameState.input.drag.active = false;
-      gameState.input.dockNudgeDir = 0;
+      gameState.input.mouse.isDown = false; gameState.input.drag.active = false; gameState.input.dockNudgeDir = 0;
       if (globalScope.RollingMarble) {
         globalScope.RollingMarble.setInput("left", false); globalScope.RollingMarble.setInput("right", false);
         globalScope.RollingMarble.setInput("hop", false); globalScope.RollingMarble.setInput("brake", false);
@@ -1113,19 +1111,17 @@
     bindInteractiveButtonEffects(btnReset, () => resetCurrentLevel());
     bindInteractiveButtonEffects(btnHud, () => toggleTelemetry());
     bindInteractiveButtonEffects(btnMenu, () => { if (gameState.screen === SCREENS.PLAYING) navigateTo(SCREENS.PAUSED, { playSound: "pause" }); else navigateTo(SCREENS.MAIN_MENU); });
-
     bindInteractiveButtonEffects(btnPrevTower, () => cycleSelectedTower(-1));
     bindInteractiveButtonEffects(btnNextTower, () => cycleSelectedTower(1));
     bindHoldNudgeButton(btnSheaveUp, -1);
     bindHoldNudgeButton(btnSheaveDown, 1);
     bindInteractiveButtonEffects(btnDispatchTram, () => dispatchTram());
 
+    // Phase 4 marble controls
     bindHoldMarbleButton(btnMarbleLeft, "left");
     bindHoldMarbleButton(btnMarbleRight, "right");
     bindInteractiveButtonEffects(btnMarbleJump, () => globalScope.RollingMarble && globalScope.RollingMarble.hopOnce());
-    bindInteractiveButtonEffects(btnMarbleReset, () => {
-      if (globalScope.RollingMarble) { globalScope.RollingMarble.reset(); AudioFX.play("marbleReset"); showToast("Marble reset to spawn point", "success"); }
-    });
+    bindInteractiveButtonEffects(btnMarbleReset, () => resetMarble());
     bindInteractiveButtonEffects(btnMarbleMode, () => {
       if (globalScope.RollingMarble) {
         const next = !globalScope.RollingMarble.isDriveMode();
@@ -1134,21 +1130,45 @@
         showToast(next ? "Drive Mode ON — WASD rolls marble" : "Drive Mode OFF — WASD adjusts towers", "success");
       }
     });
+    // Phase 7 release button
+    if (btnMarbleRelease) bindInteractiveButtonEffects(btnMarbleRelease, () => releaseMarble());
 
-    bindInteractiveButtonEffects(btnBridgePrev, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.selectBridge(-1); syncBridgeDock(); syncMicrometerDock(); } });
-    bindInteractiveButtonEffects(btnBridgeNext, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.selectBridge(1); syncBridgeDock(); syncMicrometerDock(); } });
-    bindInteractiveButtonEffects(btnBridgeUp, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.raiseDeck(); syncBridgeDock(); syncMicrometerDock(); } });
-    bindInteractiveButtonEffects(btnBridgeDown, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.lowerDeck(); syncBridgeDock(); syncMicrometerDock(); } });
-    bindInteractiveButtonEffects(btnBridgeNarrower, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.narrowSpan(); syncBridgeDock(); } });
-    bindInteractiveButtonEffects(btnBridgeWider, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.widenSpan(); syncBridgeDock(); } });
+    // Phase 5 bridge controls
+    bindInteractiveButtonEffects(btnBridgePrev, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.selectBridge(-1); syncBridgeDock(); syncMicrometerDock(); syncNodeDock(); } });
+    bindInteractiveButtonEffects(btnBridgeNext, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.selectBridge(1); syncBridgeDock(); syncMicrometerDock(); syncNodeDock(); } });
+    bindInteractiveButtonEffects(btnBridgeUp, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.raiseDeck(); syncBridgeDock(); syncMicrometerDock(); syncNodeDock(); } });
+    bindInteractiveButtonEffects(btnBridgeDown, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.lowerDeck(); syncBridgeDock(); syncMicrometerDock(); syncNodeDock(); } });
+    bindInteractiveButtonEffects(btnBridgeNarrower, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.narrowSpan(); syncBridgeDock(); syncNodeDock(); } });
+    bindInteractiveButtonEffects(btnBridgeWider, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.widenSpan(); syncBridgeDock(); syncNodeDock(); } });
     bindInteractiveButtonEffects(btnBridgeStiffer, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.stiffen(); syncBridgeDock(); } });
     bindInteractiveButtonEffects(btnBridgeLoosen, () => { if (globalScope.AdjustableBridge) { globalScope.AdjustableBridge.loosen(); syncBridgeDock(); } });
 
-    // Phase 6 micrometer dock buttons
-    bindInteractiveButtonEffects(btnMicrometerCoarseDown, () => { if (globalScope.Micrometer) { globalScope.Micrometer.coarseDecrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); } });
-    bindInteractiveButtonEffects(btnMicrometerCoarseUp, () => { if (globalScope.Micrometer) { globalScope.Micrometer.coarseIncrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); } });
-    bindInteractiveButtonEffects(btnMicrometerFineDown, () => { if (globalScope.Micrometer) { globalScope.Micrometer.fineDecrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); } });
-    bindInteractiveButtonEffects(btnMicrometerFineUp, () => { if (globalScope.Micrometer) { globalScope.Micrometer.fineIncrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); } });
+    // Phase 7 node commit / clear
+    if (btnNodeCommit) bindInteractiveButtonEffects(btnNodeCommit, () => {
+      if (!globalScope.AdjustableBridge) return;
+      const b = globalScope.AdjustableBridge.getSelected();
+      if (!b) return;
+      const c = globalScope.AdjustableBridge.commitManualCalibration(b.id);
+      if (c) {
+        if (c.status === "SAFE") AudioFX.play("nodeSafe");
+        else AudioFX.play("nodeUnsafe");
+        showToast(`Node ${c.id}: ${c.status} (${c.accuracyPct}%)`, c.status === "SAFE" ? "success" : "warning");
+      }
+      syncBridgeDock(); syncNodeDock(); syncMarbleDock();
+    });
+    if (btnNodeClear) bindInteractiveButtonEffects(btnNodeClear, () => {
+      if (!globalScope.AdjustableBridge) return;
+      const b = globalScope.AdjustableBridge.getSelected();
+      if (!b) return;
+      globalScope.AdjustableBridge.clearCalibration(b.id);
+      syncBridgeDock(); syncNodeDock();
+    });
+
+    // Phase 6 micrometer buttons
+    bindInteractiveButtonEffects(btnMicrometerCoarseDown, () => { if (globalScope.Micrometer) { globalScope.Micrometer.coarseDecrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); syncNodeDock(); } });
+    bindInteractiveButtonEffects(btnMicrometerCoarseUp, () => { if (globalScope.Micrometer) { globalScope.Micrometer.coarseIncrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); syncNodeDock(); } });
+    bindInteractiveButtonEffects(btnMicrometerFineDown, () => { if (globalScope.Micrometer) { globalScope.Micrometer.fineDecrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); syncNodeDock(); } });
+    bindInteractiveButtonEffects(btnMicrometerFineUp, () => { if (globalScope.Micrometer) { globalScope.Micrometer.fineIncrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); syncNodeDock(); } });
 
     bindInteractiveButtonEffects(menuBtnPlay, () => startLevel(getContinueLevelIndex()));
     bindInteractiveButtonEffects(menuBtnLevels, () => navigateTo(SCREENS.LEVEL_SELECT));
@@ -1252,47 +1272,34 @@
     if (gameState.screen !== SCREENS.PLAYING) return;
 
     const shift = gameState.input.keys.ShiftLeft || gameState.input.keys.ShiftRight;
-    const inDriveMode = globalScope.RollingMarble && globalScope.RollingMarble.isDriveMode();
 
-    // Phase 6: micrometer takes WASD priority when Shift is held OR when neither drive mode nor default action conflicts.
-    // We use Shift as "micrometer focus" so A/D/W/S don't clash with tower/marble controls.
     if (globalScope.Micrometer && shift) {
-      if (code === "KeyA" || code === "ArrowLeft") { globalScope.Micrometer.coarseDecrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); return; }
-      if (code === "KeyD" || code === "ArrowRight") { globalScope.Micrometer.coarseIncrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); return; }
-      if (code === "KeyW" || code === "ArrowUp") { globalScope.Micrometer.fineIncrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); return; }
-      if (code === "KeyS" || code === "ArrowDown") { globalScope.Micrometer.fineDecrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); return; }
+      if (code === "KeyA" || code === "ArrowLeft") { globalScope.Micrometer.coarseDecrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); syncNodeDock(); return; }
+      if (code === "KeyD" || code === "ArrowRight") { globalScope.Micrometer.coarseIncrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); syncNodeDock(); return; }
+      if (code === "KeyW" || code === "ArrowUp") { globalScope.Micrometer.fineIncrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); syncNodeDock(); return; }
+      if (code === "KeyS" || code === "ArrowDown") { globalScope.Micrometer.fineDecrease(); AudioFX.play("micrometerTick"); syncMicrometerDock(); syncBridgeDock(); syncNodeDock(); return; }
     }
-
-    // Phase 5: bridge adjust with Shift (bridge deck/span/stiffness)
     if (globalScope.AdjustableBridge && shift) {
-      // (already handled above for A/D/W/S if micrometer is present — bridge cycling still works via Shift+Q/E)
-      if (code === "KeyQ") { globalScope.AdjustableBridge.narrowSpan(); syncBridgeDock(); return; }
-      if (code === "KeyE") { globalScope.AdjustableBridge.widenSpan(); syncBridgeDock(); return; }
+      if (code === "KeyQ") { globalScope.AdjustableBridge.narrowSpan(); syncBridgeDock(); syncNodeDock(); return; }
+      if (code === "KeyE") { globalScope.AdjustableBridge.widenSpan(); syncBridgeDock(); syncNodeDock(); return; }
       if (code === "KeyT") { globalScope.AdjustableBridge.stiffen(); syncBridgeDock(); return; }
       if (code === "KeyY") { globalScope.AdjustableBridge.loosen(); syncBridgeDock(); return; }
     }
-    // Non-shift bridge cycling & adjust (legacy Phase 5 bindings)
     if (globalScope.AdjustableBridge && !shift) {
-      if (code === "KeyQ") { globalScope.AdjustableBridge.narrowSpan(); syncBridgeDock(); return; }
-      if (code === "KeyE") { globalScope.AdjustableBridge.widenSpan(); syncBridgeDock(); return; }
+      if (code === "KeyQ") { globalScope.AdjustableBridge.narrowSpan(); syncBridgeDock(); syncNodeDock(); return; }
+      if (code === "KeyE") { globalScope.AdjustableBridge.widenSpan(); syncBridgeDock(); syncNodeDock(); return; }
       if (code === "KeyT") { globalScope.AdjustableBridge.stiffen(); syncBridgeDock(); return; }
       if (code === "KeyY") { globalScope.AdjustableBridge.loosen(); syncBridgeDock(); return; }
     }
-
-    // Phase 6: Z resets micrometer
     if (code === "KeyZ" && globalScope.Micrometer) {
-      globalScope.Micrometer.resetToZero();
-      AudioFX.play("micrometerStop");
-      syncMicrometerDock(); syncBridgeDock();
-      showToast("Micrometer zeroed", "success");
-      return;
+      globalScope.Micrometer.resetToZero(); AudioFX.play("micrometerStop");
+      syncMicrometerDock(); syncBridgeDock(); syncNodeDock();
+      showToast("Micrometer zeroed", "success"); return;
     }
-
-    // Phase 4: marble direct controls
     if (code === "KeyJ") { if (globalScope.RollingMarble) globalScope.RollingMarble.setInput("left", true); return; }
     if (code === "KeyL") { if (globalScope.RollingMarble) globalScope.RollingMarble.setInput("right", true); return; }
     if (code === "KeyI") { if (globalScope.RollingMarble) globalScope.RollingMarble.hopOnce(); return; }
-    if (code === "KeyB") { if (globalScope.RollingMarble) { globalScope.RollingMarble.reset(); AudioFX.play("marbleReset"); showToast("Marble reset to spawn point", "success"); } return; }
+    if (code === "KeyB") { resetMarble(); return; }
     if (code === "KeyM") {
       if (globalScope.RollingMarble) {
         const next = !globalScope.RollingMarble.isDriveMode();
@@ -1303,11 +1310,33 @@
       return;
     }
 
+    // Phase 7: R releases marble (only when calibration is safe)
+    if (code === "KeyR" && !shift) {
+      // Hold Shift+R to reset level; plain R releases marble
+      releaseMarble();
+      return;
+    }
+    if (code === "KeyR" && shift) { resetCurrentLevel(); return; }
+
     if (code === "Enter" && !isFocusedControl) { dispatchTram(); return; }
-    if (code === "KeyR") { resetCurrentLevel(); return; }
     if (code === "KeyH") { toggleTelemetry(); return; }
     if (code === "KeyC") { const next = !gameState.settings.showColliders; updateSetting("showColliders", next); showToast(next ? "Collision bounds overlay enabled" : "Collision bounds overlay hidden", "success"); return; }
+    if (code === "KeyK" && !shift) {
+      // Phase 7: K commits the current node reading
+      if (!globalScope.AdjustableBridge) return;
+      const b = globalScope.AdjustableBridge.getSelected();
+      if (!b) return;
+      const c = globalScope.AdjustableBridge.commitManualCalibration(b.id);
+      if (c) {
+        if (c.status === "SAFE") AudioFX.play("nodeSafe");
+        else AudioFX.play("nodeUnsafe");
+        showToast(`Node ${c.id}: ${c.status} (${c.accuracyPct}%)`, c.status === "SAFE" ? "success" : "warning");
+      }
+      syncBridgeDock(); syncNodeDock(); syncMarbleDock();
+      return;
+    }
 
+    const inDriveMode = globalScope.RollingMarble && globalScope.RollingMarble.isDriveMode();
     if (inDriveMode) return;
 
     const level = gameState.activeLevel;
@@ -1320,9 +1349,7 @@
     if (Object.prototype.hasOwnProperty.call(levelKeyMap, code)) loadLevel(levelKeyMap[code], { countAttempt: true });
   }
 
-  // ---------------------------------------------------------------------------
-  // 11. Update loop
-  // ---------------------------------------------------------------------------
+  // --- Update ----------------------------------------------------------
   function getDisplayLevel() {
     if (gameState.screen === SCREENS.LEVEL_SELECT && gameState.previewLevel) return gameState.previewLevel;
     return gameState.activeLevel;
@@ -1353,8 +1380,7 @@
     const windFactor = 1 + (level.environment.windSpeedMs || 2) * 0.08;
     (level.platforms || []).forEach((plat) => {
       const sway = reduced ? 0 : Math.sin(t * 1.7 + (plat.swayPhase || 0)) * (plat.swayAmplitude || 1) * windFactor * 0.55;
-      plat.swayY = sway;
-      plat.currentY = plat.baseY + sway;
+      plat.swayY = sway; plat.currentY = plat.baseY + sway;
     });
     (level.bridges || []).forEach((bridge) => {
       bridge.swayY = reduced ? 0 : Math.sin(t * 2.1 + (bridge.swayPhase || 0)) * (bridge.swayAmplitude || 1.2) * windFactor * 0.5;
@@ -1371,9 +1397,7 @@
     if (spans.length === 0) return spans;
     const totalProgress = getActiveTramProgress(spans.length);
     const point = evalCablePathPoint(spans, totalProgress);
-    gameState.tram.worldX = point.x;
-    gameState.tram.worldY = point.y;
-    gameState.tram.cableAngle = point.angle;
+    gameState.tram.worldX = point.x; gameState.tram.worldY = point.y; gameState.tram.cableAngle = point.angle;
     return spans;
   }
   function update(dt) {
@@ -1396,22 +1420,17 @@
         else if (cloud.x < -140) cloud.x = CONFIG.LOGICAL_WIDTH + 140;
       });
     }
-
     updateWeatherParticles(level, dt);
     updateStructuresSway(level);
 
     if (globalScope.AdjustableBridge && gameState.screen === SCREENS.PLAYING) {
       const shift = gameState.input.keys.ShiftLeft || gameState.input.keys.ShiftRight;
-      // Phase 5 continuous bridge adjust ONLY when Shift held AND micrometer isn't consuming the keys
-      // (Micrometer has priority on Shift+W/S/A/D; bridge continuous raise/lower is via Shift+W/S in Phase 5
-      //  — we give priority to micrometer and offer bridge deck adjust via the bridge dock buttons.)
       globalScope.AdjustableBridge.update(dt, {
         holdUp: shift && !globalScope.Micrometer && (gameState.input.keys.KeyW || gameState.input.keys.ArrowUp),
         holdDown: shift && !globalScope.Micrometer && (gameState.input.keys.KeyS || gameState.input.keys.ArrowDown)
       });
       syncBridgeDock();
     }
-
     if (globalScope.Micrometer && gameState.screen === SCREENS.PLAYING) {
       const shift = gameState.input.keys.ShiftLeft || gameState.input.keys.ShiftRight;
       globalScope.Micrometer.update(dt, {
@@ -1421,6 +1440,8 @@
         fineDown: shift && (gameState.input.keys.KeyS || gameState.input.keys.ArrowDown)
       });
       syncMicrometerDock();
+      syncNodeDock();
+      syncMarbleDock();
     }
 
     if (gameState.screen !== SCREENS.PLAYING && gameState.screen !== SCREENS.LEVEL_COMPLETE) {
@@ -1476,21 +1497,17 @@
       globalScope.RollingMarble.update(dt);
       syncMarbleDock();
     }
-
     updateTramWorldPose(level);
     syncLevelColliders(level, gameState.tram);
   }
 
-  // ---------------------------------------------------------------------------
-  // 12. Render
-  // ---------------------------------------------------------------------------
+  // --- Render ----------------------------------------------------------
   function render() {
     ctx.setTransform(gameState.viewport.scaleX, 0, 0, gameState.viewport.scaleY, 0, 0);
     ctx.clearRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
     const level = getDisplayLevel();
     if (!level) { renderMissingLevelsFallback(); return; }
     const isGameplay = gameState.screen === SCREENS.PLAYING || gameState.screen === SCREENS.PAUSED;
-
     if (LayerCache.ensureBaked(level)) {
       ctx.drawImage(LayerCache.getFarCanvas(), 0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       renderDriftingClouds(ctx, level);
@@ -1501,34 +1518,25 @@
       paintMidgroundRidge(ctx, level); paintAtmosphericMist(ctx, level);
       paintForegroundTerrain(ctx, level); paintStaticSceneryProps(ctx, level);
     }
-
     renderDynamicSceneryProps(level);
-
-    if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.render) {
-      globalScope.AdjustableBridge.render(ctx, isGameplay);
-    } else {
-      renderBridges(level);
-    }
-
+    if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.render) globalScope.AdjustableBridge.render(ctx, isGameplay);
+    else renderBridges(level);
     renderPlatforms(level);
     renderTramwayStations(level);
     renderSupportTowers(level, isGameplay);
     renderCablesAndCabin(level);
     renderWeatherParticles(level);
-
-    if (isGameplay && globalScope.RollingMarble && globalScope.RollingMarble.render) globalScope.RollingMarble.render(ctx);
+    if (isGameplay && globalScope.RollingMarble && globalScope.RollingMarble.render && gameState.marbleReleased) globalScope.RollingMarble.render(ctx);
     if (isGameplay && gameState.settings.showColliders) renderColliderOverlay(level);
     if (gameState.screen === SCREENS.PLAYING) renderInteractiveOverlay();
     if (isGameplay && gameState.ui.showTelemetry) renderTelemetryCard(level);
   }
-
   function renderMissingLevelsFallback() {
     ctx.fillStyle = "#122133"; ctx.fillRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
     ctx.fillStyle = "#f8fafc"; ctx.font = "600 22px Segoe UI, sans-serif"; ctx.textAlign = "center";
     ctx.fillText("Unable to load level definitions (levels/levels.js).", CONFIG.LOGICAL_WIDTH / 2, CONFIG.LOGICAL_HEIGHT / 2);
   }
-
-  // --- Background painters ---
+  // --- Background painters (unchanged from Phase 6) ---
   function paintSkyAndSun(c, level) {
     const env = level.environment;
     const g = c.createLinearGradient(0, 0, 0, CONFIG.LOGICAL_HEIGHT * 0.8);
@@ -1643,8 +1651,7 @@
         }
       } else if (prop.kind === "chalet") {
         const s = prop.scale || 1;
-        c.fillStyle = prop.wallColor || "#8b5a2b";
-        c.fillRect(prop.x - 18 * s, prop.y - 24 * s, 36 * s, 24 * s);
+        c.fillStyle = prop.wallColor || "#8b5a2b"; c.fillRect(prop.x - 18 * s, prop.y - 24 * s, 36 * s, 24 * s);
         c.fillStyle = prop.roofColor || "#c0392b";
         c.beginPath(); c.moveTo(prop.x - 24 * s, prop.y - 24 * s); c.lineTo(prop.x, prop.y - 40 * s); c.lineTo(prop.x + 24 * s, prop.y - 24 * s); c.closePath(); c.fill();
         c.fillStyle = "#ffe08a"; c.fillRect(prop.x - 6 * s, prop.y - 18 * s, 10 * s, 10 * s);
@@ -1798,7 +1805,7 @@
     ctx.moveTo(m.x, m.y - 8); ctx.lineTo(m.x, m.y + 8); ctx.stroke(); ctx.restore();
   }
   function renderTelemetryCard(level) {
-    const x = 16, y = 16, w = 240, h = 144;
+    const x = 16, y = 16, w = 260, h = 160;
     ctx.save();
     ctx.fillStyle = "rgba(15,30,48,0.82)"; ctx.strokeStyle = "rgba(56,189,248,0.4)"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke();
@@ -1809,13 +1816,17 @@
     const m = globalScope.RollingMarble && globalScope.RollingMarble.getSnapshot ? globalScope.RollingMarble.getSnapshot() : null;
     if (m) { ctx.fillText(`Marble v: ${m.speed.toFixed(0)} px/s`, x + 12, y + 76); ctx.fillText(`Surface: ${m.surfaceKind || "air"}`, x + 12, y + 94); }
     const b = globalScope.AdjustableBridge && globalScope.AdjustableBridge.getSelected ? globalScope.AdjustableBridge.getSelected() : null;
-    if (b) { ctx.fillText(`Bridge ${b.code}: ${b.state}`, x + 12, y + 112); }
+    if (b) {
+      ctx.fillText(`Bridge ${b.code}: ${b.calibration ? b.calibration.status : b.state}`, x + 12, y + 112);
+      if (b.calibration) ctx.fillText(`Node ${b.calibration.id}: ${b.calibration.accuracyPct}%`, x + 12, y + 130);
+    }
     if (globalScope.Micrometer) {
-      ctx.fillText(`Mic: ${globalScope.Micrometer.getReadingMM().toFixed(3)} mm · ${globalScope.Micrometer.getErrorMicrons()} µm`, x + 12, y + 130);
+      ctx.fillText(`Mic: ${globalScope.Micrometer.getReadingMM().toFixed(3)} mm · ${globalScope.Micrometer.getErrorMicrons()} µm`, x + 12, y + 148);
     }
     ctx.restore();
   }
 
+  // --- Cable helpers ---
   function getCableAnchors(level) {
     const anchors = [];
     anchors.push({ x: level.stations.base.bullwheelX, y: level.stations.base.bullwheelY });
@@ -1846,9 +1857,7 @@
     return { x, y, angle: Math.atan2(dy, dx) };
   }
 
-  // ---------------------------------------------------------------------------
-  // 13. Main loop
-  // ---------------------------------------------------------------------------
+  // --- Main loop -------------------------------------------------------
   function frame(timestamp) {
     if (!gameState.time.lastTimestamp) gameState.time.lastTimestamp = timestamp;
     const rawDelta = (timestamp - gameState.time.lastTimestamp) / 1000;
@@ -1867,9 +1876,7 @@
     gameState.rafId = globalScope.requestAnimationFrame(frame);
   }
 
-  // ---------------------------------------------------------------------------
-  // 14. Bootstrap
-  // ---------------------------------------------------------------------------
+  // --- Bootstrap -------------------------------------------------------
   function bootstrap() {
     resizeCanvas();
     setupEventListeners();
@@ -1894,6 +1901,7 @@
       });
     }
 
+    // Phase 6 + 7: micrometer attached with calibration reporting hook
     if (globalScope.Micrometer) {
       globalScope.Micrometer.attach({
         getBridge: (index) => {
@@ -1905,13 +1913,27 @@
           if (!globalScope.AdjustableBridge) return;
           globalScope.AdjustableBridge.nudgeDeckMicrons(microns, index);
         },
-        getSelectedBridgeIndex: () => (globalScope.AdjustableBridge ? globalScope.AdjustableBridge.getSelectedIndex() : 0)
+        getSelectedBridgeIndex: () => (globalScope.AdjustableBridge ? globalScope.AdjustableBridge.getSelectedIndex() : 0),
+        // Phase 7 hook — report calibration reading to the bridge node
+        reportCalibration: (bridgeId, reading) => {
+          if (!globalScope.AdjustableBridge) return;
+          globalScope.AdjustableBridge.reportCalibrationReading(bridgeId, reading);
+        }
       });
-      globalScope.Micrometer.bindCanvas(micrometerCanvas);
-      syncMicrometerDock();
+      const tryBindMicrometer = () => {
+        if (!micrometerCanvas) return;
+        if (micrometerCanvas.clientWidth > 0) {
+          globalScope.Micrometer.bindCanvas(micrometerCanvas);
+          syncMicrometerDock();
+          syncNodeDock();
+        } else {
+          globalScope.requestAnimationFrame(tryBindMicrometer);
+        }
+      };
+      globalScope.requestAnimationFrame(tryBindMicrometer);
     }
 
-    syncScreenUi(); syncDomHud(); syncCalibrationDock(); syncMarbleDock(); syncBridgeDock();
+    syncScreenUi(); syncDomHud(); syncCalibrationDock(); syncMarbleDock(); syncBridgeDock(); syncMicrometerDock(); syncNodeDock();
     syncMainMenuUi(); syncSettingsUi();
 
     gameState.rafId = globalScope.requestAnimationFrame(frame);
