@@ -32,7 +32,7 @@
           aria-label="Game Controls and Level Switcher"
         >
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 4</span>
+            <span class="phase-badge">PHASE 5</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">
@@ -67,7 +67,7 @@
           </nav>
         </header>
 
-        <!-- Bottom-left Gameplay Docks: Tower Calibration + Rolling Marble -->
+        <!-- Bottom-left Gameplay Docks: Tower Calibration + Rolling Marble + Bridge -->
         <div id="bottom-gameplay-bar" class="bottom-gameplay-bar is-hidden">
           <aside
             id="calibration-dock"
@@ -123,6 +123,40 @@
               <button type="button" id="btn-marble-mode" class="dock-mode-btn" title="Toggle WASD/Arrows between Tower &amp; Marble Drive (M)">Drive</button>
             </div>
           </aside>
+
+          <!-- NEW: Phase 5 Bridge Adjustment Dock -->
+          <aside
+            id="bridge-dock"
+            class="bridge-dock"
+            aria-label="Adjustable Bridge Controls"
+          >
+            <div class="dock-tower-info">
+              <span id="dock-bridge-badge" class="dock-badge dock-badge--violet">BRG</span>
+              <div class="dock-tower-meta">
+                <strong id="dock-bridge-offset" class="dock-offset">Deck Y: -16.0 px</strong>
+                <span id="dock-bridge-stability" class="dock-status">Stability: 100%</span>
+              </div>
+            </div>
+
+            <div class="dock-nudge-controls" role="group" aria-label="Bridge Adjustment Controls">
+              <button type="button" id="btn-bridge-prev" class="dock-mini-btn" title="Previous Bridge (Shift+A / Shift+Left)">&#9664;</button>
+              <button type="button" id="btn-bridge-up" class="dock-mini-btn" title="Raise Bridge Deck (Shift+W / Shift+Up)">&#9650;</button>
+              <button type="button" id="btn-bridge-down" class="dock-mini-btn" title="Lower Bridge Deck (Shift+S / Shift+Down)">&#9660;</button>
+              <button type="button" id="btn-bridge-next" class="dock-mini-btn" title="Next Bridge (Shift+D / Shift+Right)">&#9654;</button>
+            </div>
+
+            <div class="dock-nudge-controls" role="group" aria-label="Bridge Width & Stiffness Controls">
+              <button type="button" id="btn-bridge-narrower" class="dock-mode-btn" title="Narrow Bridge (Q / Shift+Left)">Width -</button>
+              <button type="button" id="btn-bridge-wider" class="dock-mode-btn" title="Widen Bridge (E / Shift+Right)">Width +</button>
+              <button type="button" id="btn-bridge-stiffer" class="dock-mode-btn" title="Stiffen bridge (T)">Stiff +</button>
+              <button type="button" id="btn-bridge-loosen" class="dock-mode-btn" title="Loosen bridge (Y)">Stiff -</button>
+            </div>
+
+            <div class="dock-tower-meta">
+              <span id="dock-bridge-state" class="dock-status">STATE: SAFE</span>
+              <span id="dock-bridge-hint" class="dock-status">Align deck to dashed cyan guide</span>
+            </div>
+          </aside>
         </div>
 
         <!-- Screen 1: Main Menu -->
@@ -142,7 +176,7 @@
               <h1 class="hero-title">Cable-Sheave Calibration Challenge</h1>
               <p class="hero-subtitle">
                 Calibrate mountain pylon roller batteries, balance haul-cable tension,
-                and safely guide aerial tramways across five alpine passes.
+                align suspended bridges, and safely guide aerial tramways across five alpine passes.
               </p>
 
               <div class="menu-progress-strip">
@@ -194,7 +228,7 @@
                   </span>
                   <span class="menu-btn-text">
                     <strong>Instructions</strong>
-                    <small>Sheave physics, marble controls &amp; safety tolerances</small>
+                    <small>Sheave physics, bridge alignment &amp; marble controls</small>
                   </span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#8594;</span>
                 </button>
@@ -287,7 +321,7 @@
                 <div>
                   <h2 class="subscreen-title">Field Manual &amp; Instructions</h2>
                   <p class="subscreen-subtitle">
-                    Learn how mountain tramway sheaves support haul cables and how to calibrate each tower.
+                    Learn how mountain tramway sheaves support haul cables and how to calibrate bridges and towers.
                   </p>
                 </div>
               </div>
@@ -329,22 +363,37 @@
               </article>
 
               <article class="info-card">
-                <div class="info-card-badge">03 &middot; CONTROLS &amp; SAFETY</div>
+                <div class="info-card-badge">03 &middot; ADJUSTABLE BRIDGES (PHASE 5)</div>
+                <h3>Bridge Alignment &amp; Stability</h3>
+                <p>
+                  Suspended bridges have adjustable deck height, span width, and stiffness.
+                  Align the deck to the cyan guide to keep the marble from falling.
+                </p>
+                <ul class="keybind-list">
+                  <li><kbd>Shift</kbd>+<kbd>A</kbd>/<kbd>D</kbd> <span>Cycle bridges</span></li>
+                  <li><kbd>Shift</kbd>+<kbd>W</kbd>/<kbd>S</kbd> <span>Raise / lower deck</span></li>
+                  <li><kbd>Q</kbd> / <kbd>E</kbd> <span>Narrow / widen span</span></li>
+                  <li><kbd>T</kbd> / <kbd>Y</kbd> <span>Stiffen / loosen bridge</span></li>
+                </ul>
+                <div class="legend-pills">
+                  <span class="legend-item legend-item--cyan">Cyan Guide = Target Deck</span>
+                  <span class="legend-item legend-item--emerald">Emerald = Safe Calibration</span>
+                  <span class="legend-item legend-item--amber">Amber = Warning Zone</span>
+                  <span class="legend-item legend-item--red">Red = Unsafe / Marble Falls</span>
+                </div>
+              </article>
+
+              <article class="info-card">
+                <div class="info-card-badge">04 &middot; CONTROLS &amp; SAFETY</div>
                 <h3>Tower Calibration &amp; Progression</h3>
                 <ul class="keybind-list">
                   <li><kbd>Click Tower</kbd> / <kbd>A</kbd> <kbd>D</kbd> <span>Select support pylon (T1&ndash;T3)</span></li>
                   <li><kbd>W</kbd> <kbd>S</kbd> / <kbd>&#8593;</kbd> <kbd>&#8595;</kbd> <span>Raise or lower sheave saddle</span></li>
-                  <li><kbd>Drag Saddle</kbd> <span>Fine-tune height with mouse</span></li>
                   <li><kbd>Enter</kbd> <span>Dispatch tram when all towers align</span></li>
                   <li><kbd>Space</kbd> / <kbd>P</kbd> / <kbd>Esc</kbd> <span>Open or resume Pause Menu</span></li>
                   <li><kbd>R</kbd> / <kbd>H</kbd> / <kbd>C</kbd> <span>Reset / Telemetry / Collider Bounds</span></li>
                   <li><kbd>1</kbd>&ndash;<kbd>5</kbd> <span>Switch between unlocked sectors</span></li>
                 </ul>
-                <div class="legend-pills">
-                  <span class="legend-item legend-item--amber">Amber Ring = Selected Tower</span>
-                  <span class="legend-item legend-item--cyan">Cyan Ring = Hovered Tower</span>
-                  <span class="legend-item legend-item--emerald">Emerald Band = Within Tolerance</span>
-                </div>
               </article>
             </div>
           </div>
@@ -463,6 +512,7 @@
             <h2 class="modal-title">Pause Menu</h2>
             <p id="pause-level-subtitle" class="modal-subtitle">LVL-01 &middot; Alpine Valley Crossing</p>
             <div id="pause-calibration-summary" class="modal-stat-pill">0 / 1 Towers Within Tolerance</div>
+            <div id="pause-bridge-summary" class="modal-stat-pill">0 / 1 Bridges Aligned</div>
 
             <nav class="modal-actions" aria-label="Pause Menu Options">
               <button type="button" id="pause-btn-resume" class="menu-btn menu-btn--primary menu-btn--compact">
@@ -520,6 +570,10 @@
               <div class="metric-box">
                 <span>Towers Calibrated</span>
                 <strong id="complete-towers">1 / 1</strong>
+              </div>
+              <div class="metric-box">
+                <span>Bridges Aligned</span>
+                <strong id="complete-bridges">1 / 1</strong>
               </div>
             </div>
 
@@ -582,6 +636,7 @@
 
     <script src="levels/levels.js"></script>
     <script src="marble.js"></script>
+    <script src="bridge.js"></script>
     <script src="script.js"></script>
   </body>
 </html>

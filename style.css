@@ -1782,3 +1782,53 @@ body.reduced-motion *::before {
 .dispatch-btn.is-ready:hover {
   background: rgba(16, 185, 129, 0.5);
 }
+/* === PHASE 5: Bridge Adjustment Dock === */
+
+.bridge-dock {
+  background: rgba(15, 30, 48, 0.86);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 260px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.bridge-dock.is-hidden {
+  display: none;
+}
+
+.dock-badge--violet {
+  background: rgba(167, 139, 250, 0.22);
+  color: #a78bfa;
+}
+
+.dock-status.is-warning {
+  color: #f59e0b;
+}
+
+.dock-status.is-danger {
+  color: #ef4444;
+}
+
+/* Bridge mode buttons share the dock-mode-btn look but tighter */
+.bridge-dock .dock-mode-btn {
+  min-width: 60px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.bridge-dock .dock-nudge-controls {
+  flex-wrap: wrap;
+}
+
+/* When three docks are visible, allow wrapping on narrow screens */
+@media (max-width: 1280px) {
+  .bottom-gameplay-bar {
+    flex-wrap: wrap;
+    max-width: calc(100% - 32px);
+  }
+}
