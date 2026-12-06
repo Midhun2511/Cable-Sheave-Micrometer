@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cable-Sheave Calibration Challenge</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="viewport-wrapper">
+      <section
+        id="game-container"
+        class="game-container"
+        aria-label="Cable-Sheave Calibration Challenge Viewport"
+      >
+        <canvas
+          id="game-canvas"
+          width="1280"
+          height="720"
+          aria-label="Mountain Tramway 2D Game Canvas"
+        ></canvas>
+
+        <!-- Lightweight overlay HUD bar positioned inside the 16:9 game stage -->
+        <header class="hud-overlay" aria-label="Game Controls and Level Switcher">
+          <div class="hud-brand">
+            <span class="phase-badge">PHASE 1</span>
+            <div class="brand-text">
+              <h1 class="game-title">Cable-Sheave Calibration</h1>
+              <p id="hud-level-caption" class="level-caption">
+                LVL-01 &middot; Alpine Valley Crossing
+              </p>
+            </div>
+          </div>
+
+          <nav class="hud-controls" aria-label="Level Preview and Simulation Controls">
+            <div class="level-switcher" role="group" aria-label="Select Level 1 to 5">
+              <button type="button" class="level-pill is-active" data-level="0" title="Level 1 (Key 1)">L1</button>
+              <button type="button" class="level-pill" data-level="1" title="Level 2 (Key 2)">L2</button>
+              <button type="button" class="level-pill" data-level="2" title="Level 3 (Key 3)">L3</button>
+              <button type="button" class="level-pill" data-level="3" title="Level 4 (Key 4)">L4</button>
+              <button type="button" class="level-pill" data-level="4" title="Level 5 (Key 5)">L5</button>
+            </div>
+
+            <div class="action-buttons">
+              <button type="button" id="btn-pause" class="hud-btn" title="Pause / Resume (Space)">
+                Pause
+              </button>
+              <button type="button" id="btn-reset" class="hud-btn" title="Reset Level State (R)">
+                Reset
+              </button>
+              <button type="button" id="btn-hud" class="hud-btn is-toggled" title="Toggle Telemetry (H)">
+                HUD
+              </button>
+            </div>
+          </nav>
+        </header>
+
+        <noscript>
+          <div class="noscript-banner">
+            JavaScript is required to run Cable-Sheave Calibration Challenge.
+          </div>
+        </noscript>
+      </section>
+    </main>
+
+    <!-- Load level blueprints first, then core engine script -->
+    <script src="levels/levels.js"></script>
+    <script src="script.js"></script>
+  </body>
+</html>

@@ -1,0 +1,206 @@
+/* ==========================================================================
+   style.css — Responsive Single-Screen 2D Canvas Layout
+   Cable-Sheave Calibration Challenge (Phase 1: Project Setup)
+   ========================================================================== */
+
+:root {
+  --bg-page: #0a121c;
+  --bg-page-accent: #132235;
+  --panel-bg: rgba(11, 20, 32, 0.72);
+  --panel-border: rgba(148, 184, 218, 0.24);
+  --text-primary: #eef5fb;
+  --text-muted: #9eb4ca;
+  --accent-amber: #f59e0b;
+  --accent-cyan: #38bdf8;
+  --frame-pad: clamp(8px, 1.5vw, 20px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 20%, var(--bg-page-accent) 0%, var(--bg-page) 75%);
+  color: var(--text-primary);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Centers the 16:9 game stage inside any viewport without scrollbars */
+.viewport-wrapper {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  padding: var(--frame-pad);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Responsive 16:9 container scaled safely by both width and height */
+.game-container {
+  position: relative;
+  width: min(100%, calc((100vh - (var(--frame-pad) * 2)) * 16 / 9));
+  width: min(100%, calc((100dvh - (var(--frame-pad) * 2)) * 16 / 9));
+  max-width: 1440px;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  background-color: #0e1d30;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Top HUD bar inside the stage; lets pointer events pass through to canvas */
+.hud-overlay {
+  position: absolute;
+  top: clamp(6px, 1.2vw, 12px);
+  left: clamp(8px, 1.4vw, 14px);
+  right: clamp(8px, 1.4vw, 14px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(6px, 1vw, 12px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.hud-brand,
+.hud-controls {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 0.9vw, 10px);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 8px;
+  padding: clamp(4px, 0.65vw, 7px) clamp(8px, 1vw, 12px);
+  pointer-events: auto;
+}
+
+.phase-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: clamp(9px, 0.8vw, 11px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.game-title {
+  font-size: clamp(11px, 1.1vw, 14px);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.level-caption {
+  font-size: clamp(9px, 0.85vw, 11px);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.level-switcher,
+.action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.level-pill,
+.hud-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 184, 218, 0.25);
+  background: rgba(23, 39, 58, 0.85);
+  color: var(--text-primary);
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: clamp(9px, 0.85vw, 12px);
+  font-weight: 600;
+  padding: clamp(3px, 0.45vw, 5px) clamp(6px, 0.7vw, 9px);
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.level-pill:hover,
+.hud-btn:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+.level-pill.is-active {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: var(--accent-amber);
+  color: #fde68a;
+}
+
+.hud-btn.is-toggled {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--accent-cyan);
+  color: #bae6fd;
+}
+
+.level-pill:focus-visible,
+.hud-btn:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+.noscript-banner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 18, 28, 0.92);
+  color: var(--text-primary);
+  padding: 20px;
+  text-align: center;
+}
+
+/* Keep controls clean on narrow screens */
+@media (max-width: 680px) {
+  .level-caption {
+    display: none;
+  }
+
+  .hud-brand,
+  .hud-controls {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+}
