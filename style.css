@@ -75,6 +75,18 @@ body {
 #game-canvas.is-hovering-tower {
   cursor: pointer;
 }
+#game-canvas.is-cursor-ns {
+  cursor: ns-resize;
+}
+#game-canvas.is-cursor-ew {
+  cursor: ew-resize;
+}
+#game-canvas.is-cursor-grabbing {
+  cursor: grabbing;
+}
+#game-canvas.is-cursor-not-allowed {
+  cursor: not-allowed;
+}
 
 .is-hidden {
   display: none !important;
@@ -252,39 +264,8 @@ body {
 }
 
 /* --------------------------------------------------------------------------
-   Bottom-left Gameplay Docks (Tower Calibration + Rolling Marble)
+   Bottom Gameplay Docks Layout (configured in Phase 4-8 section below)
    -------------------------------------------------------------------------- */
-.bottom-gameplay-bar {
-  position: absolute;
-  left: clamp(8px, 1.4vw, 14px);
-  bottom: clamp(6px, 1vw, 10px);
-  right: 408px;
-  z-index: 5;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: calc(var(--u) * 0.65);
-  pointer-events: none;
-}
-
-.calibration-dock,
-.marble-dock {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: calc(var(--u) * 0.6);
-  width: auto;
-  padding: calc(var(--u) * 0.38) calc(var(--u) * 0.65);
-  background: rgba(10, 18, 28, 0.84);
-  border: 1px solid var(--panel-border);
-  border-radius: 9px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
-}
-
 .dock-row {
   display: flex;
   align-items: center;
@@ -1115,7 +1096,9 @@ body {
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: calc(var(--u) * 1);
+  gap: calc(var(--u) * 0.8);
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .info-card {
@@ -1227,6 +1210,12 @@ kbd {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.5);
   color: #6ee7b7;
+}
+
+.legend-item--red {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
 }
 
 /* --------------------------------------------------------------------------
@@ -1606,15 +1595,20 @@ body.reduced-motion *::before {
     overflow-y: auto;
   }
 }
-/* === PHASE 4: Bottom Gameplay Bar & Marble Dock === */
+/* === PHASE 4–8: Compact Bottom Gameplay Bar & Interactive Docks === */
 
 .bottom-gameplay-bar {
   position: absolute;
-  left: 16px;
-  bottom: 16px;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
   display: flex;
-  gap: 12px;
-  z-index: 12;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 8px;
+  z-index: 8;
   pointer-events: none;
 }
 
@@ -1627,104 +1621,202 @@ body.reduced-motion *::before {
 }
 
 .calibration-dock,
-.marble-dock {
-  background: rgba(15, 30, 48, 0.86);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 12px;
-  padding: 10px 12px;
+.marble-dock,
+.switches-dock,
+.bridge-dock,
+.micrometer-dock {
+  background: rgba(12, 22, 36, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-radius: 10px;
+  padding: 7px 9px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: 240px;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
   backdrop-filter: blur(10px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.calibration-dock {
+  flex: 1.05 1 182px;
 }
 
 .marble-dock {
-  border-color: rgba(125, 211, 252, 0.45);
+  flex: 0.95 1 174px;
+  border-color: rgba(125, 211, 252, 0.42);
+}
+
+.switches-dock {
+  flex: 1.15 1 198px;
+  border-color: rgba(16, 185, 129, 0.42);
+}
+
+.bridge-dock {
+  flex: 2.05 1 356px;
+  border-color: rgba(167, 139, 250, 0.45);
+}
+
+.micrometer-dock {
+  flex: 1.25 1 232px;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+/* Phase 8 interaction highlight on active/hovered dock */
+.calibration-dock.is-interacting,
+.marble-dock.is-interacting,
+.switches-dock.is-interacting,
+.bridge-dock.is-interacting,
+.micrometer-dock.is-interacting {
+  border-color: rgba(56, 189, 248, 0.95);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(56, 189, 248, 0.5),
+    0 0 18px rgba(56, 189, 248, 0.25);
 }
 
 .dock-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .dock-tower-info {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .dock-tower-meta {
   display: flex;
   flex-direction: column;
-  line-height: 1.2;
+  line-height: 1.15;
+  min-width: 0;
 }
 
 .dock-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 38px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
+  min-width: 34px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 5px;
   background: rgba(245, 158, 11, 0.18);
-  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  font-family: "Consolas", "Cascadia Code", monospace;
   font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
 }
 
 .dock-badge--cyan {
   background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
 }
 
-.dock-badge.is-aligned {
-  background: rgba(16, 185, 129, 0.22);
-  color: #10b981;
+.dock-badge--emerald {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #6ee7b7;
+}
+
+.dock-badge--violet {
+  background: rgba(167, 139, 250, 0.2);
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #ddd6fe;
+}
+
+.dock-badge--amber {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.dock-badge--node {
+  background: rgba(167, 139, 250, 0.22);
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #c4b5fd;
+  font-size: 9.5px;
+}
+
+.dock-badge.is-aligned,
+.dock-badge--node.is-aligned {
+  background: rgba(16, 185, 129, 0.26);
+  border-color: rgba(16, 185, 129, 0.8);
+  color: #6ee7b7;
 }
 
 .dock-offset {
-  font-size: 12px;
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: 11px;
   color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dock-status {
-  font-size: 11px;
+  font-size: 10px;
   color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dock-status.is-aligned {
-  color: #10b981;
+  color: #34d399;
+}
+
+.dock-status.is-warning {
+  color: #fbbf24;
+}
+
+.dock-status.is-danger {
+  color: #f87171;
+}
+
+.dock-key-hint {
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: 9.5px;
+  color: #7dd3fc;
+  opacity: 0.88;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dock-nudge-controls {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 3px;
 }
 
 .dock-mini-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
-  background: rgba(30, 41, 59, 0.7);
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(30, 41, 59, 0.78);
   color: #e2e8f0;
-  font-size: 13px;
+  font-size: 11px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, transform 100ms ease;
 }
 
 .dock-mini-btn:hover {
   background: rgba(56, 189, 248, 0.25);
-  border-color: rgba(56, 189, 248, 0.7);
+  border-color: rgba(56, 189, 248, 0.75);
 }
 
 .dock-mini-btn:active {
@@ -1732,40 +1824,46 @@ body.reduced-motion *::before {
 }
 
 .dock-mode-btn {
-  padding: 0 10px;
-  height: 30px;
-  border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
-  background: rgba(30, 41, 59, 0.7);
+  padding: 0 7px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(30, 41, 59, 0.78);
   color: #e2e8f0;
-  font-size: 11px;
-  font-weight: 600;
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: 10px;
+  font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 120ms ease, border-color 120ms ease;
 }
 
 .dock-mode-btn:hover {
   background: rgba(56, 189, 248, 0.25);
-  border-color: rgba(56, 189, 248, 0.7);
+  border-color: rgba(56, 189, 248, 0.75);
 }
 
-.dock-mode-btn.is-toggled {
-  background: rgba(16, 185, 129, 0.3);
+.dock-mode-btn.is-toggled,
+.dock-mode-btn.is-ready {
+  background: rgba(16, 185, 129, 0.28);
   border-color: rgba(16, 185, 129, 0.8);
   color: #a7f3d0;
 }
 
 .dispatch-btn {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  background: rgba(56, 189, 248, 0.18);
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
   color: #e0f2fe;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
   cursor: pointer;
   transition: background 120ms ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dispatch-btn:disabled {
@@ -1775,90 +1873,87 @@ body.reduced-motion *::before {
 
 .dispatch-btn.is-ready {
   background: rgba(16, 185, 129, 0.35);
-  border-color: rgba(16, 185, 129, 0.8);
+  border-color: rgba(16, 185, 129, 0.85);
   color: #d1fae5;
 }
 
 .dispatch-btn.is-ready:hover {
   background: rgba(16, 185, 129, 0.5);
 }
-/* === PHASE 5: Bridge Adjustment Dock === */
 
-.bridge-dock {
-  background: rgba(15, 30, 48, 0.86);
-  border: 1px solid rgba(167, 139, 250, 0.45);
-  border-radius: 12px;
-  padding: 10px 12px;
+/* Interactive Switch Pills (Phase 8) */
+.switch-pills-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.switch-pill {
+  appearance: none;
+  padding: 4px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(20, 32, 48, 0.85);
+  color: #94a3b8;
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 120ms ease;
+}
+
+.switch-pill:hover {
+  border-color: rgba(56, 189, 248, 0.75);
+  color: #e2e8f0;
+}
+
+.switch-pill.is-selected {
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.65);
+}
+
+.switch-pill.is-on {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: rgba(16, 185, 129, 0.8);
+  color: #a7f3d0;
+}
+
+/* Bridge horizontal 2-column compact split */
+.bridge-dock-cols {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  height: 100%;
+}
+
+.bridge-dock-col {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: 260px;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 158px;
 }
 
-.bridge-dock.is-hidden {
-  display: none;
-}
-
-.dock-badge--violet {
-  background: rgba(167, 139, 250, 0.22);
-  color: #a78bfa;
-}
-
-.dock-status.is-warning {
-  color: #f59e0b;
-}
-
-.dock-status.is-danger {
-  color: #ef4444;
-}
-
-/* Bridge mode buttons share the dock-mode-btn look but tighter */
-.bridge-dock .dock-mode-btn {
-  min-width: 60px;
-  font-size: 10.5px;
-  letter-spacing: 0.02em;
-}
-
-.bridge-dock .dock-nudge-controls {
-  flex-wrap: wrap;
-}
-
-/* When three docks are visible, allow wrapping on narrow screens */
-@media (max-width: 1280px) {
-  .bottom-gameplay-bar {
-    flex-wrap: wrap;
-    max-width: calc(100% - 32px);
-  }
-}
-/* === PHASE 6: Micrometer Dock === */
-
-.micrometer-dock {
-  background: rgba(15, 30, 48, 0.88);
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  border-radius: 12px;
-  padding: 10px 12px;
+.calibration-node-panel {
+  flex: 1;
+  background: rgba(167, 139, 250, 0.08);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 7px;
+  padding: 5px 7px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: 280px;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-}
-
-.micrometer-dock.is-hidden { display: none; }
-
-.dock-badge--amber {
-  background: rgba(245, 158, 11, 0.22);
-  color: #f59e0b;
+  justify-content: space-between;
+  gap: 3px;
+  min-width: 162px;
 }
 
 .micrometer-canvas {
   width: 100%;
-  height: 120px;
+  height: 62px;
   display: block;
-  border-radius: 8px;
+  border-radius: 7px;
   background:
     radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
     linear-gradient(180deg, #0b1420 0%, #060c15 100%);
@@ -1867,61 +1962,75 @@ body.reduced-motion *::before {
   touch-action: none;
 }
 
-.micrometer-canvas:active { cursor: grabbing; }
+.micrometer-canvas:active {
+  cursor: grabbing;
+}
 
 .micrometer-dock .dock-mini-btn {
-  min-width: 32px;
-  font-size: 11px;
+  min-width: 26px;
+  font-size: 10px;
 }
 
-.micrometer-dock .dock-tower-meta {
-  line-height: 1.35;
-}
-
-@media (max-width: 1440px) {
-  .bottom-gameplay-bar { flex-wrap: wrap; max-width: calc(100% - 32px); }
-  .micrometer-dock { min-width: 240px; }
-}
-/* === PHASE 7: Calibration Node Panel === */
-.calibration-node-panel {
-  background: rgba(167, 139, 250, 0.08);
-  border: 1px solid rgba(167, 139, 250, 0.35);
-  border-radius: 8px;
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
-}
-.dock-badge--node {
-  background: rgba(167, 139, 250, 0.22);
-  color: #a78bfa;
-}
-.dock-badge--node.is-aligned {
-  background: rgba(16, 185, 129, 0.28);
-  color: #10b981;
-}
 .release-marble-btn {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
   border: 1px solid rgba(239, 68, 68, 0.5);
   background: rgba(239, 68, 68, 0.15);
   color: #fca5a5;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease;
 }
+
 .release-marble-btn.is-ready {
   background: rgba(16, 185, 129, 0.28);
   border-color: rgba(16, 185, 129, 0.85);
   color: #d1fae5;
 }
+
 .release-marble-btn.is-ready:hover {
   background: rgba(16, 185, 129, 0.42);
 }
+
 .release-marble-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Quick Controls Cheatsheet Grid (Phase 8) */
+.quick-controls-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  text-align: left;
+}
+
+.quick-group {
+  background: rgba(16, 29, 45, 0.84);
+  border: 1px solid rgba(148, 184, 218, 0.22);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quick-group h4 {
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-cyan);
+}
+
+@media (max-width: 1120px) {
+  .bottom-gameplay-bar {
+    flex-wrap: wrap;
+  }
+  .quick-controls-grid {
+    grid-template-columns: 1fr;
+  }
 }

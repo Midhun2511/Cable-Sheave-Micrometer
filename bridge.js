@@ -164,12 +164,15 @@
   // ---------------------------------------------------------------------------
   // 5. Rebuild (per level)
   // ---------------------------------------------------------------------------
-  function rebuild() {
+  function rebuild(options) {
     if (!state.getLevel) { state.bridges = []; return; }
     const level = state.getLevel();
     if (!level) { state.bridges = []; return; }
 
-    const previousById = new Map(state.bridges.map((b) => [b.id, b]));
+    const preserveState = Boolean(options && options.preserveState);
+    const previousById = preserveState
+      ? new Map(state.bridges.map((b) => [b.id, b]))
+      : new Map();
     const sourceBridges = Array.isArray(level.bridges) ? level.bridges : [];
     const effective =
       sourceBridges.length > 0 ? sourceBridges : [makeFallbackBridge(level)];
@@ -187,10 +190,10 @@
       const y2 = typeof src.y2 === "number" ? src.y2 : (src.groundY2 || 520) - 16;
       const centerY = (y1 + y2) * 0.5;
 
-      const deckOffset = prev ? prev.deckOffset : 38;
-      const spanExtra = prev ? prev.spanExtra : 0;
-      const stiffness = prev ? prev.stiffness : 0.65;
-      const stability = prev ? prev.stability : CFG.STABILITY_MAX;
+      const deckOffset = prev && prev.levelCode === levelCode ? prev.deckOffset : 38;
+      const spanExtra = prev && prev.levelCode === levelCode ? prev.spanExtra : 0;
+      const stiffness = prev && prev.levelCode === levelCode ? prev.stiffness : 0.65;
+      const stability = prev && prev.levelCode === levelCode ? prev.stability : CFG.STABILITY_MAX;
 
       // Phase 7: pick this bridge's calibration target (fallback to defaults)
       const targetCfg = targetsForLevel[idx] || targetsForLevel[0] || {
@@ -202,7 +205,7 @@
       };
 
       // A calibration node starts UNKNOWN until the micrometer reports
-      const calibration = prev && prev.calibration
+      const calibration = prev && prev.levelCode === levelCode && prev.calibration
         ? prev.calibration
         : {
             id: `${src.id || `bridge-${idx + 1}`}-NODE`,
@@ -320,15 +323,16 @@
   // ---------------------------------------------------------------------------
   // 7. Stability
   // ---------------------------------------------------------------------------
-  function updateStability(dt) {
+  function updateStability(dt, damperActive) {
+    const recoveryMult = damperActive ? 2.0 : 1.0;
     state.bridges.forEach((b) => {
       let delta = 0;
       if (b.stiffness > 0.9) delta -= CFG.STABILITY_HIGH_STIFF_DECAY * dt * (b.stiffness - 0.9) * 10;
       if (b.errorPx > CFG.TOLERANCE_SAFE) {
         const overshoot = (b.errorPx - CFG.TOLERANCE_SAFE) / 100;
-        delta -= CFG.STABILITY_SAG_DECAY * dt * (1 + overshoot * 4);
+        delta -= CFG.STABILITY_SAG_DECAY * dt * (1 + overshoot * 4) * (damperActive ? 0.45 : 1);
       }
-      if (b.state === "SAFE") delta += CFG.STABILITY_RECOVERY * dt;
+      if (b.state === "SAFE") delta += CFG.STABILITY_RECOVERY * recoveryMult * dt;
       if (b.spanExtra > 60) delta -= 0.4 * dt * ((b.spanExtra - 60) / 40);
 
       b.stability = clamp(b.stability + delta, CFG.STABILITY_MIN, CFG.STABILITY_MAX);
@@ -344,29 +348,75 @@
     if (!state.initialized) return;
     if (!isFinite(dt) || dt <= 0) return;
     const bridge = state.bridges[state.selectedIndex];
-    if (bridge && opts) {
-      let changed = false;
-      if (opts.holdUp) {
-        bridge.deckOffset = clamp(bridge.deckOffset + CFG.DECK_NUDGE_KEY_SPEED * dt, CFG.DECK_OFFSET_MIN, CFG.DECK_OFFSET_MAX);
-        changed = true;
+    if (bridge && opts && !opts.dragActive) {
+      const verticalDir = (opts.holdUp ? 1 : 0) - (opts.holdDown ? 1 : 0);
+      if (verticalDir !== 0) {
+        bridge.deckOffset = clamp(
+          bridge.deckOffset + verticalDir * CFG.DECK_NUDGE_KEY_SPEED * dt,
+          CFG.DECK_OFFSET_MIN,
+          CFG.DECK_OFFSET_MAX
+        );
+        recomputeGeometry();
+        applyToLevelBridges();
       }
-      if (opts.holdDown) {
-        bridge.deckOffset = clamp(bridge.deckOffset - CFG.DECK_NUDGE_KEY_SPEED * dt, CFG.DECK_OFFSET_MIN, CFG.DECK_OFFSET_MAX);
-        changed = true;
-      }
-      if (changed) { recomputeGeometry(); applyToLevelBridges(); }
     }
     recomputeGeometry();
-    updateStability(dt);
+    updateStability(dt, Boolean(opts && opts.damperActive));
     applyToLevelBridges();
   }
 
   // ---------------------------------------------------------------------------
-  // 9. Discrete Adjusters
+  // 9. Discrete Adjusters & Direct Mouse Helpers (Phase 8)
   // ---------------------------------------------------------------------------
   function selectBridge(delta) {
     if (state.bridges.length === 0) return;
     state.selectedIndex = (state.selectedIndex + delta + state.bridges.length) % state.bridges.length;
+  }
+  function selectBridgeByIndex(index) {
+    if (index < 0 || index >= state.bridges.length) return null;
+    state.selectedIndex = index;
+    return state.bridges[index];
+  }
+  function setDeckOffset(index, offsetPx) {
+    const b = state.bridges[index == null ? state.selectedIndex : index];
+    if (!b) return;
+    b.deckOffset = clamp(offsetPx, CFG.DECK_OFFSET_MIN, CFG.DECK_OFFSET_MAX);
+    recomputeGeometry();
+    applyToLevelBridges();
+  }
+  function setSpanExtra(index, spanExtraPx) {
+    const b = state.bridges[index == null ? state.selectedIndex : index];
+    if (!b) return;
+    const halfBase = (b.anchorB.x - b.anchorA.x) * 0.5;
+    const minExtra = Math.max(-CFG.SPAN_MIN, CFG.SPAN_MIN * 0.5 - halfBase);
+    const maxExtra = Math.min(CFG.SPAN_MAX, CFG.SPAN_MAX * 0.5 - halfBase);
+    b.spanExtra = clamp(spanExtraPx, minExtra, maxExtra);
+    recomputeGeometry();
+    applyToLevelBridges();
+  }
+  function hitTest(x, y) {
+    for (let i = 0; i < state.bridges.length; i += 1) {
+      const b = state.bridges[i];
+      const cur = b.current;
+      const leftDist = Math.hypot(x - cur.x1, y - (cur.y1 - 6));
+      if (leftDist <= 18) return { type: "bridge-span-left", index: i, bridge: b };
+      const rightDist = Math.hypot(x - cur.x2, y - (cur.y2 - 6));
+      if (rightDist <= 18) return { type: "bridge-span-right", index: i, bridge: b };
+      const cx = (cur.x1 + cur.x2) * 0.5;
+      const cy = cur.y1 - 30;
+      if (Math.abs(x - cx) <= 62 && Math.abs(y - cy) <= 14) {
+        return { type: "bridge-deck", index: i, bridge: b };
+      }
+      if (x >= cur.x1 - 6 && x <= cur.x2 + 6) {
+        const t = clamp((x - cur.x1) / Math.max(1, cur.x2 - cur.x1), 0, 1);
+        const midY = (cur.y1 + cur.y2) * 0.5 + cur.sag;
+        const deckY = (1 - t) * (1 - t) * cur.y1 + 2 * (1 - t) * t * midY + t * t * cur.y2;
+        if (y >= deckY - 24 && y <= deckY + 14) {
+          return { type: "bridge-deck", index: i, bridge: b };
+        }
+      }
+    }
+    return null;
   }
   function raiseDeck() {
     const b = state.bridges[state.selectedIndex]; if (!b) return;
@@ -596,8 +646,13 @@
   // ---------------------------------------------------------------------------
   // 14. Rendering
   // ---------------------------------------------------------------------------
-  function render(ctx, isGameplay) {
+  function render(ctx, isGameplay, interactionState) {
     if (!state.initialized || state.bridges.length === 0) return;
+
+    const hoverTarget = interactionState && interactionState.hoverTarget ? interactionState.hoverTarget : null;
+    const activeDrag = interactionState && interactionState.activeDrag ? interactionState.activeDrag : null;
+    const damperOn = Boolean(interactionState && interactionState.damperOn);
+    const laserGuideOn = Boolean(interactionState && interactionState.laserGuideOn);
 
     state.bridges.forEach((b) => {
       const cur = b.current;
@@ -605,6 +660,14 @@
       const sag = cur.sag;
       const midX = (x1 + x2) * 0.5;
       const midY = (y1 + y2) * 0.5 + sag;
+
+      const isDeckHovered = isGameplay && hoverTarget && hoverTarget.type === "bridge-deck" && hoverTarget.index === b.index;
+      const isLeftHovered = isGameplay && hoverTarget && hoverTarget.type === "bridge-span-left" && hoverTarget.index === b.index;
+      const isRightHovered = isGameplay && hoverTarget && hoverTarget.type === "bridge-span-right" && hoverTarget.index === b.index;
+      const isDeckDragged = isGameplay && activeDrag && activeDrag.type === "bridge-deck" && activeDrag.index === b.index;
+      const isLeftDragged = isGameplay && activeDrag && activeDrag.type === "bridge-span-left" && activeDrag.index === b.index;
+      const isRightDragged = isGameplay && activeDrag && activeDrag.type === "bridge-span-right" && activeDrag.index === b.index;
+      const isHighlighted = isDeckHovered || isDeckDragged || isLeftHovered || isRightHovered || isLeftDragged || isRightDragged;
 
       // Phase 7: node status drives the primary rail color
       let railColor = b.railColor;
@@ -624,10 +687,14 @@
         glow = "rgba(148,163,184,0.18)";
       }
 
+      if (isDeckHovered || isDeckDragged) {
+        glow = isDeckDragged ? "rgba(251,191,36,0.52)" : "rgba(56,189,248,0.48)";
+      }
+
       if (glow) {
         ctx.save();
         ctx.strokeStyle = glow;
-        ctx.lineWidth = 10;
+        ctx.lineWidth = isHighlighted ? 14 : 10;
         ctx.beginPath();
         ctx.moveTo(x1, y1 - 4);
         ctx.quadraticCurveTo(midX, midY - 4, x2, y2 - 4);
@@ -635,8 +702,8 @@
         ctx.restore();
       }
 
-      ctx.strokeStyle = railColor;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = isDeckHovered ? "#38bdf8" : isDeckDragged ? "#fbbf24" : railColor;
+      ctx.lineWidth = isHighlighted ? 2.6 : 2;
       ctx.beginPath();
       ctx.moveTo(x1, y1 - 18);
       ctx.quadraticCurveTo(midX, midY - 18, x2, y2 - 18);
@@ -663,8 +730,8 @@
         ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, railY); ctx.stroke();
       }
 
-      drawAnchor(ctx, x1, y1, railColor);
-      drawAnchor(ctx, x2, y2, railColor);
+      drawAnchor(ctx, x1, y1, railColor, isLeftHovered || isLeftDragged, isLeftDragged, damperOn);
+      drawAnchor(ctx, x2, y2, railColor, isRightHovered || isRightDragged, isRightDragged, damperOn);
 
       if (isGameplay) {
         // Guide line to deck target
@@ -687,25 +754,57 @@
             : "rgba(148,163,184,0.10)";
         ctx.fillStyle = bandColor;
         ctx.fillRect(b.anchorA.x - 40, guideY - CFG.TOLERANCE_WARN, (b.anchorB.x - b.anchorA.x) + 80, CFG.TOLERANCE_WARN * 2);
+
+        // Phase 8: SW2 Laser Guide target width markers + live numeric callout
+        if (laserGuideOn && b.calibration) {
+          const halfTargetW = b.calibration.targetWidthPx * 0.5;
+          const bCenterX = (b.anchorA.x + b.anchorB.x) * 0.5;
+          const tx1 = bCenterX - halfTargetW;
+          const tx2 = bCenterX + halfTargetW;
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.9)";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(tx1, guideY - 26); ctx.lineTo(tx1, guideY + 18);
+          ctx.moveTo(tx2, guideY - 26); ctx.lineTo(tx2, guideY + 18);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = "rgba(10, 19, 31, 0.9)";
+          const wDiff = Math.round(cur.widthPx - b.calibration.targetWidthPx);
+          const hDiff = (b.deckOffset - b.targetDeckOffset).toFixed(1);
+          const laserLabel = `W:${Math.round(cur.widthPx)}/${b.calibration.targetWidthPx} (${wDiff >= 0 ? "+" : ""}${wDiff}) · H:${hDiff >= 0 ? "+" : ""}${hDiff}`;
+          ctx.font = "700 10px 'Consolas', monospace";
+          const lw = ctx.measureText(laserLabel).width + 12;
+          roundRectPath(ctx, midX - lw * 0.5, guideY + 12, lw, 16, 4);
+          ctx.fill();
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = "#bae6fd";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(laserLabel, midX, guideY + 20);
+        }
         ctx.restore();
 
         // Phase 7: calibration node chip above the bridge center
-        drawCalibrationNodeChip(ctx, b);
+        drawCalibrationNodeChip(ctx, b, isDeckHovered || isDeckDragged, b.index === state.selectedIndex);
 
         if (b.index === state.selectedIndex) {
           ctx.save();
           ctx.strokeStyle = CFG.NODE_COLOR;
           ctx.lineWidth = 2;
           ctx.globalAlpha = 0.9;
-          ctx.beginPath(); ctx.arc(b.anchorA.x, b.anchorA.y - 12, 8, 0, Math.PI * 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(b.anchorB.x, b.anchorB.y - 12, 8, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(x1, y1 - 6, 11, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(x2, y2 - 6, 11, 0, Math.PI * 2); ctx.stroke();
           ctx.restore();
         }
       }
     });
   }
 
-  function drawCalibrationNodeChip(ctx, b) {
+  function drawCalibrationNodeChip(ctx, b, highlighted, isSelected) {
     const c = b.calibration;
     if (!c) return;
     const cx = (b.current.x1 + b.current.x2) * 0.5;
@@ -718,12 +817,12 @@
 
     // Chip background
     ctx.save();
-    ctx.fillStyle = "rgba(15,30,48,0.85)";
-    const w = 120, h = 22;
+    ctx.fillStyle = "rgba(15,30,48,0.88)";
+    const w = 132, h = 22;
     roundRectPath(ctx, cx - w * 0.5, cy - h * 0.5, w, h, 6);
     ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = highlighted ? "#38bdf8" : isSelected ? "#c4b5fd" : color;
+    ctx.lineWidth = highlighted ? 2.2 : 1.5;
     ctx.stroke();
 
     // Accuracy bar inside
@@ -758,12 +857,22 @@
     ctx.closePath();
   }
 
-  function drawAnchor(ctx, x, y, color) {
+  function drawAnchor(ctx, x, y, color, highlighted, dragging, damperOn) {
     ctx.save();
-    ctx.fillStyle = color || "#94a3b8";
+    if (damperOn) {
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.55)";
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(x, y - 6, 9, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (highlighted) {
+      ctx.strokeStyle = dragging ? "#fbbf24" : "#38bdf8";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(x, y - 6, 14, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = highlighted ? "#38bdf8" : (color || "#94a3b8");
     ctx.strokeStyle = "rgba(15,30,48,0.85)";
     ctx.lineWidth = 1.25;
-    ctx.beginPath(); ctx.arc(x, y - 6, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y - 6, highlighted ? 5.8 : 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(x - 4, y - 2); ctx.lineTo(x + 4, y - 2); ctx.lineTo(x, y + 2);
     ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -775,8 +884,9 @@
   // ---------------------------------------------------------------------------
   globalScope.AdjustableBridge = {
     attach, rebuild, update, render,
-    selectBridge, getSelected, getSelectedIndex, getBridges, findBridge,
+    selectBridge, selectBridgeByIndex, getSelected, getSelectedIndex, getBridges, findBridge,
     raiseDeck, lowerDeck, widenSpan, narrowSpan, stiffen, loosen,
+    setDeckOffset, setSpanExtra, hitTest,
     computeMetrics, sampleDeckY,
     getDeckYOffsetMicrons, nudgeDeckMicrons,
     // Phase 7 API

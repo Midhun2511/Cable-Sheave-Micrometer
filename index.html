@@ -17,16 +17,16 @@
       sizes/colors the JS reads via clientWidth/clientHeight.
     -->
     <style>
-      /* Phase 6 — micrometer canvas */
+      /* Phase 6 + 8 — compact micrometer canvas */
       .micrometer-canvas {
         display: block;
         width: 100%;
-        min-width: 240px;
-        height: 120px;
+        min-width: 200px;
+        height: 62px;
         background: radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
                     linear-gradient(180deg, #0b1420 0%, #060c15 100%);
         border: 1px solid rgba(148, 163, 184, 0.22);
-        border-radius: 8px;
+        border-radius: 7px;
         cursor: grab;
         touch-action: none;
       }
@@ -36,6 +36,7 @@
       .bottom-gameplay-bar.is-hidden { display: none; }
       .calibration-dock.is-hidden,
       .marble-dock.is-hidden,
+      .switches-dock.is-hidden,
       .bridge-dock.is-hidden,
       .micrometer-dock.is-hidden { display: none; }
 
@@ -43,12 +44,11 @@
       .calibration-node-panel {
         background: rgba(167, 139, 250, 0.08);
         border: 1px solid rgba(167, 139, 250, 0.35);
-        border-radius: 8px;
-        padding: 8px 10px;
+        border-radius: 7px;
+        padding: 5px 7px;
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        margin-top: 6px;
+        gap: 4px;
       }
       .dock-badge--node {
         background: rgba(167, 139, 250, 0.22);
@@ -60,16 +60,15 @@
       }
       .release-marble-btn {
         width: 100%;
-        padding: 8px 10px;
-        border-radius: 8px;
+        padding: 5px 8px;
+        border-radius: 7px;
         border: 1px solid rgba(239, 68, 68, 0.5);
         background: rgba(239, 68, 68, 0.15);
         color: #fca5a5;
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 700;
         cursor: pointer;
         transition: background 120ms ease, border-color 120ms ease;
-        margin-top: 6px;
       }
       .release-marble-btn.is-ready {
         background: rgba(16, 185, 129, 0.28);
@@ -92,7 +91,7 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 7</span>
+            <span class="phase-badge">PHASE 8</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
@@ -109,9 +108,10 @@
             </div>
 
             <div class="action-buttons">
-              <button type="button" id="btn-pause" class="hud-btn" title="Pause / Open Pause Menu (Space or Esc)">Pause</button>
-              <button type="button" id="btn-reset" class="hud-btn" title="Reset Level State (Shift+R)">Reset</button>
+              <button type="button" id="btn-pause" class="hud-btn" title="Pause / Open Pause Menu (P or Space)">Pause</button>
+              <button type="button" id="btn-reset" class="hud-btn" title="Restart Level (R)">Restart (R)</button>
               <button type="button" id="btn-hud" class="hud-btn is-toggled" title="Toggle Telemetry (H)">HUD</button>
+              <button type="button" id="btn-controls-help" class="hud-btn" title="Keyboard &amp; Mouse Quick Guide (? or F1)">Keys (?)</button>
               <button type="button" id="btn-menu" class="hud-btn hud-btn--accent" title="Open Pause Menu (Esc)">Menu</button>
             </div>
           </nav>
@@ -120,31 +120,32 @@
         <div id="bottom-gameplay-bar" class="bottom-gameplay-bar is-hidden">
           <!-- Tower calibration dock -->
           <aside id="calibration-dock" class="calibration-dock is-hidden" aria-label="Tower Calibration Controls">
-            <div class="dock-row">
-              <div class="dock-tower-info">
-                <span id="dock-tower-badge" class="dock-badge">T1</span>
-                <div class="dock-tower-meta">
-                  <strong id="dock-tower-offset" class="dock-offset">Offset: -12.0 px</strong>
-                  <span id="dock-alignment-summary" class="dock-status">0 / 1 Towers Aligned</span>
-                </div>
+            <div class="dock-tower-info">
+              <span id="dock-tower-badge" class="dock-badge">T1</span>
+              <div class="dock-tower-meta">
+                <strong id="dock-tower-offset" class="dock-offset">Saddle: -12.0 px</strong>
+                <span id="dock-alignment-summary" class="dock-status">0 / 1 Towers Aligned</span>
               </div>
+            </div>
+            <div class="dock-row">
               <div class="dock-nudge-controls" role="group" aria-label="Tower and Sheave Adjustment">
                 <button type="button" id="btn-prev-tower" class="dock-mini-btn" title="Previous Tower (A / Left)">&#9664;</button>
                 <button type="button" id="btn-sheave-up" class="dock-mini-btn" title="Raise Sheave Saddle (W / Up)">&#9650;</button>
                 <button type="button" id="btn-sheave-down" class="dock-mini-btn" title="Lower Sheave Saddle (S / Down)">&#9660;</button>
                 <button type="button" id="btn-next-tower" class="dock-mini-btn" title="Next Tower (D / Right)">&#9654;</button>
               </div>
+              <span class="dock-key-hint">WASD / Drag &updownarrow;</span>
             </div>
-            <button type="button" id="btn-dispatch-tram" class="dispatch-btn" disabled title="Align all towers + calibrate bridges before dispatch (Enter)">Align Towers &amp; Calibrate Bridges</button>
+            <button type="button" id="btn-dispatch-tram" class="dispatch-btn" disabled title="Align all towers + calibrate bridges before dispatch (Enter)">Align Towers &amp; Bridges</button>
           </aside>
 
-          <!-- Marble dock + Phase 7 release button -->
+          <!-- Marble dock + Phase 7/8 release button -->
           <aside id="marble-dock" class="marble-dock" aria-label="Rolling Marble Physics Controls">
             <div class="dock-tower-info">
               <span id="dock-marble-badge" class="dock-badge dock-badge--cyan">ORB</span>
               <div class="dock-tower-meta">
                 <strong id="dock-marble-speed" class="dock-offset">0 px/s</strong>
-                <span id="dock-marble-surface" class="dock-status">Bridge B1</span>
+                <span id="dock-marble-surface" class="dock-status">Terrain</span>
               </div>
             </div>
             <div class="dock-nudge-controls" role="group" aria-label="Marble Movement Controls">
@@ -154,93 +155,157 @@
               <button type="button" id="btn-marble-reset" class="dock-mini-btn" title="Reset Marble (B)">&#8635;</button>
               <button type="button" id="btn-marble-mode" class="dock-mode-btn" title="Toggle WASD/Arrows between Tower &amp; Marble Drive (M)">Drive</button>
             </div>
-            <!-- Phase 7: marble release gated by calibration safety -->
             <button
               type="button"
               id="btn-marble-release"
               class="release-marble-btn"
               disabled
-              title="Release marble onto bridge (R). Disabled while calibration is unsafe."
+              title="Release marble onto bridge (G) or click Release Gate on canvas. Disabled while calibration is unsafe."
             >Calibration Unsafe</button>
           </aside>
 
-          <!-- Bridge dock + Phase 7 calibration node panel -->
-          <aside id="bridge-dock" class="bridge-dock" aria-label="Adjustable Bridge Controls">
+          <!-- Phase 8: Interactive Switches dock -->
+          <aside id="switches-dock" class="switches-dock" aria-label="Interactive Switch Controls">
             <div class="dock-tower-info">
-              <span id="dock-bridge-badge" class="dock-badge dock-badge--violet">BRG</span>
+              <span id="dock-switch-badge" class="dock-badge dock-badge--emerald">SW1</span>
               <div class="dock-tower-meta">
-                <strong id="dock-bridge-offset" class="dock-offset">Deck Y: -16.0 px</strong>
-                <span id="dock-bridge-stability" class="dock-status">Stability: 100%</span>
+                <strong id="dock-switch-name" class="dock-offset">Sway Damper</strong>
+                <span id="dock-switch-state" class="dock-status">STANDBY (OFF)</span>
               </div>
             </div>
-            <div class="dock-nudge-controls" role="group" aria-label="Bridge Adjustment Controls">
-              <button type="button" id="btn-bridge-prev" class="dock-mini-btn" title="Previous Bridge (Shift+A / Shift+Left)">&#9664;</button>
-              <button type="button" id="btn-bridge-up" class="dock-mini-btn" title="Raise Bridge Deck (Shift+W / Shift+Up)">&#9650;</button>
-              <button type="button" id="btn-bridge-down" class="dock-mini-btn" title="Lower Bridge Deck (Shift+S / Shift+Down)">&#9660;</button>
-              <button type="button" id="btn-bridge-next" class="dock-mini-btn" title="Next Bridge (Shift+D / Shift+Right)">&#9654;</button>
+            <div class="dock-row">
+              <div class="dock-nudge-controls" role="group" aria-label="Switch Selection Controls">
+                <button type="button" id="btn-switch-prev" class="dock-mini-btn" title="Previous Switch">&#9664;</button>
+                <button type="button" id="btn-switch-toggle" class="dock-mode-btn" title="Toggle Selected Switch (F)">OFF [F]</button>
+                <button type="button" id="btn-switch-next" class="dock-mini-btn" title="Next Switch (X)">&#9654;</button>
+              </div>
+              <span class="dock-key-hint">X / F</span>
             </div>
-            <div class="dock-nudge-controls" role="group" aria-label="Bridge Width & Stiffness Controls">
-              <button type="button" id="btn-bridge-narrower" class="dock-mode-btn" title="Narrow Bridge (Q)">Width -</button>
-              <button type="button" id="btn-bridge-wider" class="dock-mode-btn" title="Widen Bridge (E)">Width +</button>
-              <button type="button" id="btn-bridge-stiffer" class="dock-mode-btn" title="Stiffen bridge (T)">Stiff +</button>
-              <button type="button" id="btn-bridge-loosen" class="dock-mode-btn" title="Loosen bridge (Y)">Stiff -</button>
+            <div class="switch-pills-row" role="group" aria-label="Interactive Switches">
+              <button type="button" class="switch-pill" data-switch-index="0">SW1 DAMPER</button>
+              <button type="button" class="switch-pill" data-switch-index="1">SW2 LASER</button>
+              <button type="button" class="switch-pill" data-switch-index="2">SW3 NET</button>
             </div>
-            <div class="dock-tower-meta">
-              <span id="dock-bridge-state" class="dock-status">NODE: UNKNOWN</span>
-              <span id="dock-bridge-hint" class="dock-status">Commit readings to enable marble release</span>
-            </div>
+          </aside>
 
-            <!-- PHASE 7: Calibration node panel (correctly nested inside #bridge-dock) -->
-            <div class="calibration-node-panel" aria-label="Bridge Calibration Node">
-              <div class="dock-tower-info">
-                <span id="dock-node-badge" class="dock-badge dock-badge--node">NODE</span>
-                <div class="dock-tower-meta">
-                  <strong id="dock-node-reading" class="dock-offset">W: — · H: —</strong>
-                  <span id="dock-node-target" class="dock-status">Target W: — H: —</span>
+          <!-- Bridge dock + Phase 7 calibration node panel (compact horizontal split) -->
+          <aside id="bridge-dock" class="bridge-dock" aria-label="Adjustable Bridge Controls">
+            <div class="bridge-dock-cols">
+              <div class="bridge-dock-col">
+                <div class="dock-tower-info">
+                  <span id="dock-bridge-badge" class="dock-badge dock-badge--violet">B1</span>
+                  <div class="dock-tower-meta">
+                    <strong id="dock-bridge-offset" class="dock-offset">Deck: +38.0 px</strong>
+                    <span id="dock-bridge-stability" class="dock-status">Stability: 100%</span>
+                  </div>
                 </div>
+                <div class="dock-nudge-controls" role="group" aria-label="Bridge Adjustment Controls">
+                  <button type="button" id="btn-bridge-prev" class="dock-mini-btn" title="Previous Bridge ([)">&#9664;</button>
+                  <button type="button" id="btn-bridge-up" class="dock-mini-btn" title="Raise Bridge Deck (=)">&#9650;</button>
+                  <button type="button" id="btn-bridge-down" class="dock-mini-btn" title="Lower Bridge Deck (-)">&#9660;</button>
+                  <button type="button" id="btn-bridge-next" class="dock-mini-btn" title="Next Bridge (])">&#9654;</button>
+                </div>
+                <div class="dock-nudge-controls" role="group" aria-label="Bridge Width & Stiffness Controls">
+                  <button type="button" id="btn-bridge-narrower" class="dock-mode-btn" title="Narrow Bridge (Q)">W-</button>
+                  <button type="button" id="btn-bridge-wider" class="dock-mode-btn" title="Widen Bridge (E)">W+</button>
+                  <button type="button" id="btn-bridge-stiffer" class="dock-mode-btn" title="Stiffen bridge (T)">S+</button>
+                  <button type="button" id="btn-bridge-loosen" class="dock-mode-btn" title="Loosen bridge (Y)">S-</button>
+                </div>
+                <span id="dock-bridge-state" class="dock-status">NODE: UNKNOWN</span>
               </div>
-              <div class="dock-tower-meta">
-                <span id="dock-node-status" class="dock-status">STATE: UNKNOWN</span>
-                <span id="dock-node-accuracy" class="dock-status">Accuracy: 0%</span>
-              </div>
-              <div class="dock-nudge-controls" role="group" aria-label="Calibration Node Actions">
-                <button type="button" id="btn-node-commit" class="dock-mode-btn" title="Commit current measurement (K)">Commit Reading</button>
-                <button type="button" id="btn-node-clear" class="dock-mode-btn" title="Clear node measurement">Clear</button>
+
+              <!-- PHASE 7: Calibration node panel -->
+              <div class="calibration-node-panel" aria-label="Bridge Calibration Node">
+                <div class="dock-tower-info">
+                  <span id="dock-node-badge" class="dock-badge dock-badge--node">NODE</span>
+                  <div class="dock-tower-meta">
+                    <strong id="dock-node-reading" class="dock-offset">W: — · H: —</strong>
+                    <span id="dock-node-target" class="dock-status">Target W: — H: —</span>
+                  </div>
+                </div>
+                <div class="dock-row">
+                  <span id="dock-node-status" class="dock-status">STATE: UNKNOWN</span>
+                  <span id="dock-node-accuracy" class="dock-status">0%</span>
+                </div>
+                <div class="dock-nudge-controls" role="group" aria-label="Calibration Node Actions">
+                  <button type="button" id="btn-node-commit" class="dock-mode-btn" title="Commit current measurement (K)">Commit [K]</button>
+                  <button type="button" id="btn-node-clear" class="dock-mode-btn" title="Clear node measurement">Clear</button>
+                </div>
+                <span id="dock-bridge-hint" class="dock-status">Commit to unlock marble</span>
               </div>
             </div>
           </aside>
 
-          <!-- Micrometer dock (Phase 6) -->
+          <!-- Micrometer dock (Phase 6 + 8) -->
           <aside id="micrometer-dock" class="micrometer-dock" aria-label="Cable-Sheave Micrometer">
-            <div class="dock-tower-info">
-              <span id="dock-micrometer-badge" class="dock-badge dock-badge--amber">µm</span>
-              <div class="dock-tower-meta">
-                <strong id="dock-micrometer-reading" class="dock-offset">0.000 mm</strong>
-                <span id="dock-micrometer-target" class="dock-status">Target: 0.000 mm</span>
+            <div class="dock-row">
+              <div class="dock-tower-info">
+                <span id="dock-micrometer-badge" class="dock-badge dock-badge--amber">µm</span>
+                <div class="dock-tower-meta">
+                  <strong id="dock-micrometer-reading" class="dock-offset">0.000 mm</strong>
+                  <span id="dock-micrometer-target" class="dock-status">Target: 0.000 mm</span>
+                </div>
+              </div>
+              <div class="dock-nudge-controls" role="group" aria-label="Micrometer Thimble Controls">
+                <button type="button" id="btn-micrometer-coarse-down" class="dock-mini-btn" title="Coarse decrease (Shift+A / Shift+Left)">&#9664;&#9664;</button>
+                <button type="button" id="btn-micrometer-fine-down" class="dock-mini-btn" title="Fine decrease (Shift+S / Shift+Down)">&#9664;</button>
+                <button type="button" id="btn-micrometer-fine-up" class="dock-mini-btn" title="Fine increase (Shift+W / Shift+Up)">&#9654;</button>
+                <button type="button" id="btn-micrometer-coarse-up" class="dock-mini-btn" title="Coarse increase (Shift+D / Shift+Right)">&#9654;&#9654;</button>
               </div>
             </div>
 
             <canvas
               id="micrometer-canvas"
               class="micrometer-canvas"
-              width="260"
-              height="120"
+              width="230"
+              height="62"
               aria-label="Micrometer Measurement Dial"
             ></canvas>
 
-            <div class="dock-nudge-controls" role="group" aria-label="Micrometer Thimble Controls">
-              <button type="button" id="btn-micrometer-coarse-down" class="dock-mini-btn" title="Coarse decrease (Shift+A / Shift+Left)">&#9664;&#9664;</button>
-              <button type="button" id="btn-micrometer-fine-down" class="dock-mini-btn" title="Fine decrease (Shift+S / Shift+Down)">&#9664;</button>
-              <button type="button" id="btn-micrometer-fine-up" class="dock-mini-btn" title="Fine increase (Shift+W / Shift+Up)">&#9654;</button>
-              <button type="button" id="btn-micrometer-coarse-up" class="dock-mini-btn" title="Coarse increase (Shift+D / Shift+Right)">&#9654;&#9654;</button>
-            </div>
-
-            <div class="dock-tower-meta">
-              <span id="dock-micrometer-state" class="dock-status">WITHIN LIMITS</span>
-              <span id="dock-micrometer-hint" class="dock-status">Drag thimble · Shift+A/D coarse · Shift+W/S fine</span>
+            <div class="dock-row">
+              <span id="dock-micrometer-state" class="dock-status">STATE: OK</span>
+              <span id="dock-micrometer-hint" class="dock-status">Drag dial · Shift+WASD · Z zero</span>
             </div>
           </aside>
         </div>
+
+        <!-- Phase 8: In-game Quick Keyboard & Mouse Guide Modal -->
+        <section id="controls-quick-modal" class="screen-overlay screen-modal" aria-label="Keyboard and Mouse Quick Guide" hidden>
+          <div class="modal-card modal-card--wide glass-panel">
+            <div class="modal-badge">PHASE 8 &middot; CONTROLS CHEATSHEET</div>
+            <h2 class="modal-title">Keyboard &amp; Mouse Controls</h2>
+            <div class="quick-controls-grid">
+              <div class="quick-group">
+                <h4>Mouse Click &amp; Drag</h4>
+                <ul class="keybind-list">
+                  <li><kbd>Drag Saddle</kbd> <span>Adjust Tower height (&updownarrow;)</span></li>
+                  <li><kbd>Drag Deck</kbd> <span>Adjust Bridge height (&updownarrow;)</span></li>
+                  <li><kbd>Drag Anchors</kbd> <span>Widen / narrow Bridge span (&harr;)</span></li>
+                  <li><kbd>Drag / Wheel</kbd> <span>Operate Micrometer (&harr;, Shift fine)</span></li>
+                  <li><kbd>Click / Drag</kbd> <span>Flip Switches (SW1–SW3) &amp; Gate</span></li>
+                </ul>
+              </div>
+              <div class="quick-group">
+                <h4>Keyboard Shortcuts</h4>
+                <ul class="keybind-list">
+                  <li><kbd>W A S D</kbd> / <kbd>Arrows</kbd> <span>Towers (or Marble if Drive ON)</span></li>
+                  <li><kbd>Shift</kbd>+<kbd>WASD</kbd> <span>Micrometer coarse / fine</span></li>
+                  <li><kbd>[</kbd> / <kbd>]</kbd> &amp; <kbd>-</kbd> / <kbd>=</kbd> <span>Bridge select &amp; deck height</span></li>
+                  <li><kbd>Q</kbd> / <kbd>E</kbd> &amp; <kbd>T</kbd> / <kbd>Y</kbd> <span>Bridge span &amp; stiffness</span></li>
+                  <li><kbd>X</kbd> / <kbd>F</kbd> <span>Cycle / toggle Switch</span></li>
+                  <li><kbd>K</kbd> / <kbd>G</kbd> / <kbd>B</kbd> <span>Commit Node / Release / Reset Orb</span></li>
+                  <li><kbd>J</kbd> / <kbd>L</kbd> / <kbd>I</kbd> / <kbd>M</kbd> <span>Roll / Hop / Drive Mode</span></li>
+                  <li><kbd>R</kbd> / <kbd>Enter</kbd> / <kbd>P</kbd> <span>Restart Level / Dispatch / Pause</span></li>
+                </ul>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button type="button" id="btn-controls-close" class="menu-btn menu-btn--primary menu-btn--compact">
+                <span class="menu-btn-text"><strong>Back to Calibration (Esc or ?)</strong></span>
+              </button>
+            </div>
+          </div>
+        </section>
 
         <!-- Screen 1: Main Menu -->
         <section id="screen-main-menu" class="screen-overlay screen-main-menu is-active" data-screen="MAIN_MENU" aria-label="Main Menu">
@@ -376,20 +441,20 @@
               <article class="info-card">
                 <div class="info-card-badge">03 &middot; ADJUSTABLE BRIDGES (PHASE 5)</div>
                 <h3>Bridge Alignment &amp; Stability</h3>
-                <p>Suspended bridges have adjustable deck height, span width, and stiffness.</p>
+                <p>Suspended bridges have adjustable deck height, span width, and stiffness. Drag the bridge deck or span handles directly on canvas or use keyboard controls.</p>
                 <ul class="keybind-list">
-                  <li><kbd>Shift</kbd>+<kbd>A</kbd>/<kbd>D</kbd> <span>Cycle bridges</span></li>
-                  <li><kbd>Shift</kbd>+<kbd>W</kbd>/<kbd>S</kbd> <span>Raise / lower deck</span></li>
-                  <li><kbd>Q</kbd> / <kbd>E</kbd> <span>Narrow / widen span</span></li>
+                  <li><kbd>[</kbd> / <kbd>]</kbd> <span>Cycle bridges</span></li>
+                  <li><kbd>-</kbd> / <kbd>=</kbd> <span>Lower / raise deck (or Drag &updownarrow;)</span></li>
+                  <li><kbd>Q</kbd> / <kbd>E</kbd> <span>Narrow / widen span (or Drag &harr;)</span></li>
                   <li><kbd>T</kbd> / <kbd>Y</kbd> <span>Stiffen / loosen bridge</span></li>
                 </ul>
               </article>
               <article class="info-card">
                 <div class="info-card-badge">04 &middot; MICROMETER (PHASE 6)</div>
                 <h3>Precision Thimble Control</h3>
-                <p>The cable-sheave micrometer provides sub-millimeter deck positioning. Drag the thimble or use keys for micrometer-grade adjustments.</p>
+                <p>The cable-sheave micrometer provides sub-millimeter deck positioning. Drag the dial, scroll mouse wheel, or use Shift keys.</p>
                 <ul class="keybind-list">
-                  <li><kbd>Mouse Drag</kbd> <span>Rotate micrometer thimble</span></li>
+                  <li><kbd>Mouse Drag</kbd> / <kbd>Wheel</kbd> <span>Rotate micrometer thimble (Shift = fine)</span></li>
                   <li><kbd>Shift</kbd>+<kbd>A</kbd> / <kbd>D</kbd> <span>Coarse adjustment (±10 µm)</span></li>
                   <li><kbd>Shift</kbd>+<kbd>W</kbd> / <kbd>S</kbd> <span>Fine adjustment (±1 µm)</span></li>
                   <li><kbd>Z</kbd> <span>Reset micrometer to zero</span></li>
@@ -403,11 +468,11 @@
               <article class="info-card">
                 <div class="info-card-badge">05 &middot; BRIDGE CALIBRATION (PHASE 7)</div>
                 <h3>Calibration Nodes &amp; Marble Release</h3>
-                <p>Each bridge has a calibration NODE with a target width and deck height. Commit the reading to check SAFE / WARN / UNSAFE.</p>
+                <p>Each bridge has a calibration NODE with a target width and deck height. Commit the reading to reach SAFE before releasing the marble.</p>
                 <ul class="keybind-list">
                   <li><kbd>K</kbd> <span>Commit current bridge reading to node</span></li>
-                  <li><kbd>R</kbd> <span>Release marble (only if all nodes SAFE)</span></li>
-                  <li><kbd>Shift</kbd>+<kbd>R</kbd> <span>Reset current level</span></li>
+                  <li><kbd>G</kbd> / <kbd>Gate</kbd> <span>Release marble (only when all nodes SAFE)</span></li>
+                  <li><kbd>R</kbd> <span>Restart current level anytime</span></li>
                   <li><kbd>Clear</kbd> <span>Clear node back to UNKNOWN</span></li>
                 </ul>
                 <div class="legend-pills">
@@ -415,6 +480,19 @@
                   <span class="legend-item legend-item--amber">WARN Node = Within 2× tolerance</span>
                   <span class="legend-item legend-item--red">UNSAFE Node = Out of tolerance</span>
                 </div>
+              </article>
+              <article class="info-card">
+                <div class="info-card-badge">06 &middot; KEYBOARD &amp; MOUSE (PHASE 8)</div>
+                <h3>Switches, Highlighting &amp; Shortcuts</h3>
+                <p>Hover any interactive mechanism to highlight it, click or drag directly in the world, or operate everything cleanly via keyboard.</p>
+                <ul class="keybind-list">
+                  <li><kbd>W A S D</kbd> / <kbd>Arrows</kbd> <span>Select &amp; adjust Towers (or Marble in Drive)</span></li>
+                  <li><kbd>X</kbd> / <kbd>F</kbd> <span>Cycle / toggle Switches (Damper, Laser, Net)</span></li>
+                  <li><kbd>R</kbd> <span>Restart active level</span></li>
+                  <li><kbd>Enter</kbd> / <kbd>1–5</kbd> <span>Dispatch Tram / Switch Sector</span></li>
+                  <li><kbd>?</kbd> / <kbd>H</kbd> / <kbd>C</kbd> <span>Quick Keys / Telemetry / Colliders</span></li>
+                  <li><kbd>P</kbd> / <kbd>Space</kbd> / <kbd>Esc</kbd> <span>Pause &amp; Navigation</span></li>
+                </ul>
               </article>
             </div>
           </div>
@@ -535,6 +613,7 @@
     <script src="marble.js"></script>
     <script src="bridge.js"></script>
     <script src="micrometer.js"></script>
+    <script src="switches.js"></script>
     <script src="script.js"></script>
   </body>
 </html>

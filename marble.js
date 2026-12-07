@@ -46,9 +46,10 @@
     spawnX: 0, spawnY: 0,
     driveMode: false,
     input: { left: false, right: false, hop: false, brake: false },
+    inputSources: { left: {}, right: {}, hop: {}, brake: {} },
     getLevel: null, getColliders: null,
-    getTerrainYAt: null, getBridgeYAt: null,
-    onLand: null, onFall: null, onHop: null,
+    getTerrainYAt: null, getBridgeYAt: null, getCatchNetYAt: null,
+    onLand: null, onFall: null, onHop: null, onCatchNetBounce: null,
     initialized: false
   };
 
@@ -57,9 +58,11 @@
     state.getColliders = host.getColliders;
     state.getTerrainYAt = host.getTerrainYAt;
     state.getBridgeYAt = host.getBridgeYAt;
+    state.getCatchNetYAt = host.getCatchNetYAt || null;
     state.onLand = host.onLand || null;
     state.onFall = host.onFall || null;
     state.onHop = host.onHop || null;
+    state.onCatchNetBounce = host.onCatchNetBounce || null;
     state.initialized = true;
     reset();
   }
@@ -68,14 +71,18 @@
     const level = state.getLevel ? state.getLevel() : null;
     const code = level && level.code ? level.code : "LVL-01";
     const preset = SPAWN_POINTS[code] || SPAWN_POINTS["LVL-01"];
+    let spawnX = preset.x;
+    if (level && level.stations && level.stations.base) {
+      spawnX = level.stations.base.x + level.stations.base.width * 0.5 + 16;
+    }
     let spawnY = preset.y;
     if (state.getTerrainYAt) {
-      const terrainY = state.getTerrainYAt(preset.x);
+      const terrainY = state.getTerrainYAt(spawnX);
       if (typeof terrainY === "number" && terrainY < PHYSICS.FALL_KILL_Y) {
-        spawnY = terrainY - state.radius - 2;
+        spawnY = terrainY - state.radius;
       }
     }
-    return { x: preset.x, y: spawnY };
+    return { x: spawnX, y: spawnY };
   }
 
   function reset() {
@@ -83,10 +90,22 @@
     state.x = spawn.x; state.y = spawn.y;
     state.spawnX = spawn.x; state.spawnY = spawn.y;
     state.vx = 0; state.vy = 0; state.angle = 0; state.rollDir = 1;
-    state.grounded = false; state.onSurfaceId = null; state.surfaceKind = null;
+    state.grounded = true; state.onSurfaceId = "terrain-surface"; state.surfaceKind = "terrain";
     state.hopCooldown = 0; state.respawnTimer = 0; state.isDead = false;
-    state.input.left = false; state.input.right = false;
-    state.input.hop = false; state.input.brake = false;
+    clearAllInputs();
+  }
+
+  function clearAllInputs() {
+    ["left", "right", "hop", "brake"].forEach((act) => {
+      state.input[act] = false;
+      state.inputSources[act] = {};
+    });
+  }
+
+  function canStandOnCandidate(candidateY, candidateId) {
+    if (typeof candidateY !== "number" || candidateY >= PHYSICS.FALL_KILL_Y) return false;
+    // Allow surface if marble center is above or just grazing top, or already riding that surface
+    return candidateY >= state.y - state.radius * 0.5 || state.onSurfaceId === candidateId;
   }
 
   function sampleSupportSurface(x) {
@@ -96,7 +115,7 @@
 
     if (state.getTerrainYAt) {
       const terrainY = state.getTerrainYAt(x);
-      if (typeof terrainY === "number" && terrainY < PHYSICS.FALL_KILL_Y) {
+      if (canStandOnCandidate(terrainY, "terrain-surface")) {
         bestY = terrainY; bestId = "terrain-surface"; bestKind = "terrain";
       }
     }
@@ -107,8 +126,7 @@
       if (x < bridge.x1 - 2 || x > bridge.x2 + 2) return;
       if (!state.getBridgeYAt) return;
       const deckY = state.getBridgeYAt(bridge, x);
-      if (typeof deckY !== "number" || deckY === null) return;
-      if (deckY < PHYSICS.FALL_KILL_Y) {
+      if (canStandOnCandidate(deckY, bridge.id)) {
         if (bestY === null || deckY < bestY - 0.5) {
           bestY = deckY; bestId = bridge.id; bestKind = "bridge";
         }
@@ -120,7 +138,7 @@
       const right = plat.currentX + plat.width * 0.5;
       if (x < left - 1 || x > right + 1) return;
       const topY = plat.currentY;
-      if (topY < PHYSICS.FALL_KILL_Y) {
+      if (canStandOnCandidate(topY, plat.id)) {
         if (bestY === null || topY < bestY - 0.5) {
           bestY = topY; bestId = plat.id; bestKind = "platform";
         }
@@ -133,14 +151,24 @@
         const right = station.x + station.width * 0.5;
         if (x < left || x > right) return;
         const roofY = station.groundY - station.height;
-        if (roofY < PHYSICS.FALL_KILL_Y) {
+        const sid = "station-" + (station === level.stations.base ? "base" : "summit");
+        if (canStandOnCandidate(roofY, sid)) {
           if (bestY === null || roofY < bestY - 0.5) {
             bestY = roofY;
-            bestId = "station-" + (station === level.stations.base ? "base" : "summit");
+            bestId = sid;
             bestKind = "station";
           }
         }
       });
+    }
+
+    if (state.getCatchNetYAt) {
+      const netY = state.getCatchNetYAt(x);
+      if (canStandOnCandidate(netY, "catch-net")) {
+        if (bestY === null || netY < bestY - 0.5) {
+          bestY = netY; bestId = "catch-net"; bestKind = "catch-net";
+        }
+      }
     }
     return { y: bestY, id: bestId, kind: bestKind };
   }
@@ -155,6 +183,14 @@
     const surfaceTop = surface.y;
     if (marbleBottom >= surfaceTop && state.y < surfaceTop + state.radius * 2) {
       state.y = surfaceTop - state.radius;
+      if (surface.kind === "catch-net" && state.vy > 40) {
+        state.vy = -Math.max(260, Math.min(480, state.vy * 0.72));
+        state.grounded = false;
+        state.onSurfaceId = null;
+        state.surfaceKind = null;
+        if (state.onCatchNetBounce) { try { state.onCatchNetBounce(); } catch (_e) {} }
+        return;
+      }
       if (state.vy > 0) {
         const bounce = -state.vy * PHYSICS.RESTITUTION;
         state.vy = Math.abs(bounce) < PHYSICS.SETTLE_SPEED ? 0 : bounce;
@@ -263,9 +299,18 @@
     checkFall();
   }
 
-  function setInput(action, pressed) {
+  function setInput(action, pressed, source) {
     if (!Object.prototype.hasOwnProperty.call(state.input, action)) return;
-    state.input[action] = Boolean(pressed);
+    const src = source || "default";
+    const map = state.inputSources[action];
+    if (pressed) map[src] = true;
+    else delete map[src];
+    state.input[action] = Object.keys(map).length > 0;
+  }
+
+  function releaseLaunch() {
+    if (state.isDead) reset();
+    state.vx = Math.max(state.vx, 165);
   }
 
   function hopOnce() {
@@ -343,8 +388,8 @@
 
   // ✅ Phase 4 export — marble only
   globalScope.RollingMarble = {
-    attach, reset, update, render, hopOnce,
-    setInput, setDriveMode, isDriveMode, getSnapshot,
+    attach, reset, update, render, hopOnce, releaseLaunch,
+    setInput, clearAllInputs, setDriveMode, isDriveMode, getSnapshot,
     getState() { return state; }
   };
 })(window);

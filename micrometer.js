@@ -24,6 +24,9 @@
     COARSE_KEY_HZ: 22,
     FINE_KEY_HZ: 18,
     DRAG_MM_PER_PX: 0.002,
+    DRAG_COARSE_MM_PER_PX: 0.025,
+    WHEEL_COARSE_MM: 0.05,
+    WHEEL_FINE_MM: 0.001,
     COLOR_OK: "#10b981",
     COLOR_WARN: "#f59e0b",
     COLOR_BAD: "#ef4444",
@@ -34,13 +37,18 @@
 
   const state = {
     readingMM: 0,
+    bridgeOffsetMM: 0,
+    outOfSpan: false,
     targetMM: 0,
     thimbleAngle: 0,
     bridgeIndex: null,
     dragging: false,
     dragStartX: 0,
+    dragLastX: 0,
     dragStartReadingMM: 0,
     hovered: false,
+    keyActive: false,
+    focused: false,
     coarseKeyAccum: 0,
     fineKeyAccum: 0,
     status: "OK",
@@ -52,10 +60,12 @@
     getSelectedBridgeIndex: null,
     // Phase 7: report calibration readings back to the bridge node
     reportCalibration: null,
+    onInteract: null,
     // Rendering
     canvas: null,
     ctx: null,
     dpr: 1,
+    mouseBound: false,
     initialized: false
   };
 
@@ -67,20 +77,32 @@
     state.nudgeBridgeMicrons = (host && host.nudgeBridgeMicrons) || null;
     state.getSelectedBridgeIndex = (host && host.getSelectedBridgeIndex) || null;
     state.reportCalibration = (host && host.reportCalibration) || null;
+    state.onInteract = (host && host.onInteract) || null;
     state.initialized = true;
     syncFromBridge();
+  }
+
+  function resizeCanvas() {
+    const canvasEl = state.canvas;
+    if (!canvasEl || !canvasEl.parentElement) return;
+    const w = canvasEl.clientWidth;
+    const h = canvasEl.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const dpr = Math.min(globalScope.devicePixelRatio || 1, 2);
+    const pw = Math.floor(w * dpr);
+    const ph = Math.floor(h * dpr);
+    state.dpr = dpr;
+    if (canvasEl.width !== pw || canvasEl.height !== ph) {
+      canvasEl.width = pw;
+      canvasEl.height = ph;
+    }
   }
 
   function bindCanvas(canvasEl) {
     if (!canvasEl) return;
     state.canvas = canvasEl;
     state.ctx = canvasEl.getContext("2d");
-    if (canvasEl.parentElement) {
-      const dpr = Math.min(globalScope.devicePixelRatio || 1, 2);
-      state.dpr = dpr;
-      canvasEl.width = Math.floor(canvasEl.clientWidth * dpr);
-      canvasEl.height = Math.floor(canvasEl.clientHeight * dpr);
-    }
+    resizeCanvas();
     bindMouse();
     draw();
   }
@@ -97,9 +119,13 @@
     const bridge = resolveBridge();
     if (!bridge) {
       state.readingMM = 0;
+      state.bridgeOffsetMM = 0;
+      state.outOfSpan = false;
       state.targetMM = 0;
       return;
     }
+    state.bridgeOffsetMM = bridge.deckOffset;
+    state.outOfSpan = bridge.deckOffset < CFG.MIN_MM - 1e-6 || bridge.deckOffset > CFG.MAX_MM + 1e-6;
     state.readingMM = clamp(bridge.deckOffset, CFG.MIN_MM, CFG.MAX_MM);
     state.targetMM = bridge.targetDeckOffset;
     state.thimbleAngle = (state.readingMM / CFG.MM_PER_REV) * Math.PI * 2;
@@ -128,37 +154,67 @@
     } catch (_e) { /* ignore host errors */ }
   }
 
-  function applyReadingToBridge(newReadingMM) {
+  function applyDeltaToBridge(deltaMM) {
     const bridge = resolveBridge();
-    if (!bridge) return;
-    const clamped = clamp(newReadingMM, CFG.MIN_MM, CFG.MAX_MM);
-    const deltaMM = clamped - state.readingMM;
-    if (deltaMM === 0) return;
+    if (!bridge || !isFinite(deltaMM) || deltaMM === 0) return false;
 
-    state.readingMM = clamped;
-    state.thimbleAngle = (state.readingMM / CFG.MM_PER_REV) * Math.PI * 2;
+    const currentOffset = bridge.deckOffset;
+    const nextOffset = currentOffset + deltaMM;
+    const clampedTarget = clamp(nextOffset, CFG.MIN_MM, CFG.MAX_MM);
+    let actualDelta = deltaMM;
+
+    // Allow winding smoothly back into [MIN_MM, MAX_MM] if bridge started outside micrometer span,
+    // otherwise clamp strictly within [MIN_MM, MAX_MM].
+    if (currentOffset > CFG.MAX_MM && deltaMM < 0) {
+      actualDelta = Math.max(deltaMM, CFG.MIN_MM - currentOffset);
+    } else if (currentOffset < CFG.MIN_MM && deltaMM > 0) {
+      actualDelta = Math.min(deltaMM, CFG.MAX_MM - currentOffset);
+    } else {
+      actualDelta = clampedTarget - clamp(currentOffset, CFG.MIN_MM, CFG.MAX_MM);
+    }
+
+    if (Math.abs(actualDelta) < 1e-6) return false;
 
     if (state.nudgeBridgeMicrons) {
-      const microns = Math.round(deltaMM * CFG.MICRONS_PER_MM);
+      const microns = Math.round(actualDelta * CFG.MICRONS_PER_MM);
       if (microns !== 0) {
         try {
           state.nudgeBridgeMicrons(microns, state.bridgeIndex == null ? undefined : state.bridgeIndex);
         } catch (_e) { /* ignore */ }
       }
     }
+
+    const updatedBridge = resolveBridge();
+    const updatedOffset = updatedBridge ? updatedBridge.deckOffset : currentOffset + actualDelta;
+    state.bridgeOffsetMM = updatedOffset;
+    state.outOfSpan = updatedOffset < CFG.MIN_MM - 1e-6 || updatedOffset > CFG.MAX_MM + 1e-6;
+    state.readingMM = clamp(updatedOffset, CFG.MIN_MM, CFG.MAX_MM);
+    state.thimbleAngle = (updatedOffset / CFG.MM_PER_REV) * Math.PI * 2;
     updateStatus();
     pushCalibrationReading();
+    if (state.onInteract) {
+      try { state.onInteract(state.status); } catch (_e) { /* ignore */ }
+    }
+    return true;
+  }
+
+  function applyReadingToBridge(newReadingMM) {
+    const bridge = resolveBridge();
+    if (!bridge) return;
+    const clamped = clamp(newReadingMM, CFG.MIN_MM, CFG.MAX_MM);
+    const base = clamp(bridge.deckOffset, CFG.MIN_MM, CFG.MAX_MM);
+    applyDeltaToBridge(clamped - base);
   }
 
   // ---------------------------------------------------------------------------
   // 5. Status & Limits
   // ---------------------------------------------------------------------------
   function updateStatus() {
-    const errMM = Math.abs(state.readingMM - state.targetMM);
-    if (state.readingMM <= CFG.MIN_MM + 1e-6 || state.readingMM >= CFG.MAX_MM - 1e-6) {
-      state.status = "LIMIT";
-    } else if (errMM <= CFG.TOL_OK_MM) {
+    const errMM = Math.abs(state.bridgeOffsetMM - state.targetMM);
+    if (!state.outOfSpan && errMM <= CFG.TOL_OK_MM) {
       state.status = "OK";
+    } else if (state.outOfSpan || state.readingMM <= CFG.MIN_MM + 1e-6 || state.readingMM >= CFG.MAX_MM - 1e-6) {
+      state.status = "LIMIT";
     } else if (errMM <= CFG.TOL_WARN_MM) {
       state.status = "WARN";
     } else {
@@ -174,15 +230,17 @@
   // 6. Adjusters
   // ---------------------------------------------------------------------------
   function nudge(stepMM) {
-    const next = clamp(state.readingMM + stepMM, CFG.MIN_MM, CFG.MAX_MM);
-    if (next === state.readingMM) return;
-    applyReadingToBridge(next);
+    applyDeltaToBridge(stepMM);
   }
   function coarseIncrease() { nudge(CFG.COARSE_STEP_MM); }
   function coarseDecrease() { nudge(-CFG.COARSE_STEP_MM); }
   function fineIncrease() { nudge(CFG.FINE_STEP_MM); }
   function fineDecrease() { nudge(-CFG.FINE_STEP_MM); }
-  function resetToZero() { applyReadingToBridge(CFG.MIN_MM); }
+  function resetToZero() {
+    const bridge = resolveBridge();
+    if (!bridge) return;
+    applyDeltaToBridge(CFG.MIN_MM - bridge.deckOffset);
+  }
   function setReadingMM(mm) { applyReadingToBridge(clamp(mm, CFG.MIN_MM, CFG.MAX_MM)); }
   function setBridgeIndex(index) {
     state.bridgeIndex = index == null ? null : Number(index);
@@ -190,36 +248,75 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 7. Mouse Drag
+  // 7. Mouse Drag & Wheel
   // ---------------------------------------------------------------------------
+  function cancelDrag() {
+    if (!state.dragging) return;
+    state.dragging = false;
+    if (state.canvas) state.canvas.style.cursor = state.hovered ? "grab" : "default";
+    draw();
+  }
+
   function bindMouse() {
     const canvasEl = state.canvas;
     if (!canvasEl) return;
 
-    canvasEl.addEventListener("mousedown", (e) => {
-      state.dragging = true;
-      state.dragStartX = e.clientX;
-      state.dragStartReadingMM = state.readingMM;
-      canvasEl.style.cursor = "grabbing";
-      e.preventDefault();
-    });
+    if (!canvasEl.dataset.micrometerBound) {
+      canvasEl.dataset.micrometerBound = "1";
 
-    globalScope.addEventListener("mousemove", (e) => {
-      if (!state.dragging) return;
-      const dxPx = e.clientX - state.dragStartX;
-      const deltaMM = dxPx * CFG.DRAG_MM_PER_PX;
-      const next = clamp(state.dragStartReadingMM + deltaMM, CFG.MIN_MM, CFG.MAX_MM);
-      applyReadingToBridge(next);
-    });
+      canvasEl.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        state.dragging = true;
+        state.dragStartX = e.clientX;
+        state.dragLastX = e.clientX;
+        state.dragStartReadingMM = state.readingMM;
+        canvasEl.style.cursor = "grabbing";
+        e.preventDefault();
+        draw();
+      });
 
-    globalScope.addEventListener("mouseup", () => {
-      if (!state.dragging) return;
-      state.dragging = false;
-      if (state.canvas) state.canvas.style.cursor = "grab";
-    });
+      canvasEl.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const dir = e.deltaY < 0 ? 1 : -1;
+        const step = e.shiftKey ? CFG.WHEEL_FINE_MM : CFG.WHEEL_COARSE_MM;
+        nudge(dir * step);
+        draw();
+      }, { passive: false });
 
-    canvasEl.addEventListener("mouseenter", () => { state.hovered = true; if (!state.dragging) canvasEl.style.cursor = "grab"; });
-    canvasEl.addEventListener("mouseleave", () => { state.hovered = false; if (!state.dragging) canvasEl.style.cursor = "default"; });
+      canvasEl.addEventListener("mouseenter", () => {
+        state.hovered = true;
+        if (!state.dragging) canvasEl.style.cursor = "grab";
+        draw();
+      });
+      canvasEl.addEventListener("mouseleave", () => {
+        state.hovered = false;
+        if (!state.dragging) canvasEl.style.cursor = "default";
+        draw();
+      });
+    }
+
+    if (!state.mouseBound) {
+      state.mouseBound = true;
+      globalScope.addEventListener("mousemove", (e) => {
+        if (!state.dragging) return;
+        const dxPx = e.clientX - state.dragLastX;
+        state.dragLastX = e.clientX;
+        if (dxPx === 0) return;
+        const rate = e.shiftKey ? CFG.DRAG_MM_PER_PX : CFG.DRAG_COARSE_MM_PER_PX;
+        applyDeltaToBridge(dxPx * rate);
+        draw();
+      });
+
+      globalScope.addEventListener("mouseup", () => {
+        cancelDrag();
+      });
+
+      globalScope.addEventListener("blur", () => {
+        state.hovered = false;
+        state.keyActive = false;
+        cancelDrag();
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -228,39 +325,51 @@
   function update(dt, opts) {
     if (!state.initialized) return;
     if (!isFinite(dt) || dt <= 0) return;
+    resizeCanvas();
     if (state.pulseTime > 0) state.pulseTime = Math.max(0, state.pulseTime - dt);
 
-    if (opts) {
-      if (opts.coarseUp) {
+    let keyMoving = false;
+    if (opts && !state.dragging) {
+      const coarseDir = (opts.coarseUp ? 1 : 0) - (opts.coarseDown ? 1 : 0);
+      const fineDir = (opts.fineUp ? 1 : 0) - (opts.fineDown ? 1 : 0);
+
+      if (coarseDir !== 0) {
+        keyMoving = true;
         state.coarseKeyAccum += dt * CFG.COARSE_KEY_HZ;
         const steps = Math.floor(state.coarseKeyAccum);
-        if (steps > 0) { coarseIncrease(); state.coarseKeyAccum -= steps; }
-      } else { state.coarseKeyAccum = 0; }
-
-      if (opts.coarseDown) {
-        state.coarseKeyAccum += dt * CFG.COARSE_KEY_HZ;
-        const steps = Math.floor(state.coarseKeyAccum);
-        if (steps > 0) { coarseDecrease(); state.coarseKeyAccum -= steps; }
+        if (steps > 0) {
+          nudge(coarseDir * CFG.COARSE_STEP_MM * steps);
+          state.coarseKeyAccum -= steps;
+        }
+      } else {
+        state.coarseKeyAccum = 0;
       }
-      if (opts.fineUp) {
+
+      if (fineDir !== 0) {
+        keyMoving = true;
         state.fineKeyAccum += dt * CFG.FINE_KEY_HZ;
         const steps = Math.floor(state.fineKeyAccum);
-        if (steps > 0) { fineIncrease(); state.fineKeyAccum -= steps; }
-      } else { state.fineKeyAccum = 0; }
-
-      if (opts.fineDown) {
-        state.fineKeyAccum += dt * CFG.FINE_KEY_HZ;
-        const steps = Math.floor(state.fineKeyAccum);
-        if (steps > 0) { fineDecrease(); state.fineKeyAccum -= steps; }
+        if (steps > 0) {
+          nudge(fineDir * CFG.FINE_STEP_MM * steps);
+          state.fineKeyAccum -= steps;
+        }
+      } else {
+        state.fineKeyAccum = 0;
       }
+    } else {
+      state.coarseKeyAccum = 0;
+      state.fineKeyAccum = 0;
     }
+    state.keyActive = keyMoving;
 
     const bridge = resolveBridge();
     if (bridge) {
       const bridgeMM = bridge.deckOffset;
-      if (Math.abs(bridgeMM - state.readingMM) > 0.0005) {
-        state.readingMM = bridgeMM;
-        state.thimbleAngle = (state.readingMM / CFG.MM_PER_REV) * Math.PI * 2;
+      if (Math.abs(bridgeMM - state.bridgeOffsetMM) > 0.0005) {
+        state.bridgeOffsetMM = bridgeMM;
+        state.outOfSpan = bridgeMM < CFG.MIN_MM - 1e-6 || bridgeMM > CFG.MAX_MM + 1e-6;
+        state.readingMM = clamp(bridgeMM, CFG.MIN_MM, CFG.MAX_MM);
+        state.thimbleAngle = (bridgeMM / CFG.MM_PER_REV) * Math.PI * 2;
         updateStatus();
         pushCalibrationReading();
       }
@@ -270,7 +379,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 9. Draw (Phase 6 renderer preserved verbatim)
+  // 9. Draw
   // ---------------------------------------------------------------------------
   function draw() {
     const ctx = state.ctx;
@@ -280,17 +389,19 @@
     const dpr = state.dpr;
     const W = canvasEl.width / dpr;
     const H = canvasEl.height / dpr;
+    if (W <= 0 || H <= 0) return;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
-    const cx = W * 0.34;
+    const thimbleR = Math.max(18, Math.min(H * 0.36, W * 0.135));
+    const cx = Math.max(thimbleR + 12, W * 0.22);
     const cy = H * 0.5;
-    const thimbleR = Math.min(H * 0.36, W * 0.16);
-    const sleeveW = thimbleR * 1.6;
-    const spindleW = thimbleR * 2.2;
+    const sleeveW = thimbleR * 1.25;
+    const sleeveX = cx + thimbleR * 0.55;
+    const maxSpindleEnd = Math.max(sleeveX + sleeveW + 14, W - 96);
+    const spindleW = Math.min(thimbleR * 1.45, Math.max(14, maxSpindleEnd - (sleeveX + sleeveW) - 10));
 
-    const sleeveX = cx + thimbleR * 0.6;
     const sleeveY = cy - thimbleR * 0.55;
     const sleeveH = thimbleR * 1.1;
 
@@ -316,10 +427,10 @@
     ctx.fillRect(sleeveX + sleeveW, spY, spindleW, spH);
 
     ctx.fillStyle = "#1f2937";
-    ctx.fillRect(sleeveX + sleeveW + spindleW, spY - 1, 4, spH + 2);
+    ctx.fillRect(sleeveX + sleeveW + spindleW, spY - 1, 3, spH + 2);
 
     ctx.fillStyle = "#5b6670";
-    roundRect(ctx, sleeveX + sleeveW + spindleW + 4, spY - 2, 8, spH + 4, 2);
+    roundRect(ctx, sleeveX + sleeveW + spindleW + 3, spY - 2, 6, spH + 4, 2);
     ctx.fill();
 
     ctx.save();
@@ -367,26 +478,47 @@
     ctx.save();
     ctx.translate(cx, cy);
     ctx.strokeStyle = statusColor;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.4;
     if (state.pulseTime > 0) ctx.globalAlpha = 0.4 + 0.6 * Math.sin((1 - state.pulseTime / 0.35) * Math.PI);
-    ctx.beginPath(); ctx.arc(0, 0, thimbleR + 6, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, thimbleR + 5, 0, Math.PI * 2); ctx.stroke();
+
+    // Phase 8 interaction highlight ring when hovering, dragging, or operating via keyboard
+    if (state.dragging || state.hovered || state.keyActive || state.focused) {
+      ctx.globalAlpha = state.dragging ? 0.95 : 0.72;
+      ctx.strokeStyle = state.dragging ? "#fbbf24" : "#38bdf8";
+      ctx.lineWidth = state.dragging ? 2.6 : 1.8;
+      ctx.setLineDash(state.dragging ? [] : [4, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, thimbleR + 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
 
     ctx.save();
-    const readout = formatMM(state.readingMM);
-    ctx.font = "700 15px 'Courier New', monospace";
+    const readout = state.outOfSpan && state.bridgeOffsetMM > CFG.MAX_MM
+      ? `${formatMM(state.readingMM)}+`
+      : formatMM(state.readingMM);
+    ctx.font = "700 13.5px 'Courier New', monospace";
     ctx.fillStyle = statusColor;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${readout} mm`, W - 10, cy - 12);
-    ctx.font = "600 10.5px 'Segoe UI', sans-serif";
+    ctx.fillText(`${readout} mm`, W - 8, cy - 13);
+    ctx.font = "600 10px 'Segoe UI', sans-serif";
     ctx.fillStyle = "#94a3b8";
-    const errMM = state.readingMM - state.targetMM;
+    const errMM = state.bridgeOffsetMM - state.targetMM;
     const errStr = `${errMM >= 0 ? "+" : ""}${(errMM * 1000).toFixed(0)} µm`;
-    ctx.fillText(`Δ ${errStr}`, W - 10, cy + 8);
+    ctx.fillText(`Δ ${errStr}`, W - 8, cy + 4);
     ctx.fillStyle = statusColor;
-    ctx.font = "700 10.5px 'Segoe UI', sans-serif";
-    ctx.fillText(state.status, W - 10, cy + 26);
+    ctx.font = "700 10px 'Segoe UI', sans-serif";
+    ctx.fillText(state.outOfSpan ? "OVER >25" : state.status, W - 8, cy + 20);
+
+    if (state.dragging || state.hovered) {
+      ctx.fillStyle = state.dragging ? "#fde68a" : "#7dd3fc";
+      ctx.font = "700 9px 'Consolas', monospace";
+      ctx.textAlign = "left";
+      ctx.fillText(state.dragging ? "DRAGGING ↔" : "DRAG ↔ · WHEEL", 8, H - 8);
+    }
     ctx.restore();
   }
 
@@ -419,20 +551,23 @@
   // 10. Accessors
   // ---------------------------------------------------------------------------
   function getReadingMM() { return state.readingMM; }
+  function getBridgeOffsetMM() { return state.bridgeOffsetMM; }
   function getTargetMM() { return state.targetMM; }
   function getStatus() { return state.status; }
-  function getReadingMicrons() { return Math.round(state.readingMM * CFG.MICRONS_PER_MM); }
-  function getErrorMicrons() { return Math.round((state.readingMM - state.targetMM) * CFG.MICRONS_PER_MM); }
+  function getReadingMicrons() { return Math.round(state.bridgeOffsetMM * CFG.MICRONS_PER_MM); }
+  function getErrorMicrons() { return Math.round((state.bridgeOffsetMM - state.targetMM) * CFG.MICRONS_PER_MM); }
   function isDragging() { return state.dragging; }
+  function isHovered() { return state.hovered; }
+  function isActive() { return state.dragging || state.hovered || state.keyActive; }
   function getCFG() { return CFG; }
 
   globalScope.Micrometer = {
-    attach, bindCanvas, update, draw,
+    attach, bindCanvas, resizeCanvas, cancelDrag, update, draw,
     coarseIncrease, coarseDecrease,
     fineIncrease, fineDecrease,
     resetToZero, setReadingMM, setBridgeIndex,
-    getReadingMM, getTargetMM, getStatus,
+    getReadingMM, getBridgeOffsetMM, getTargetMM, getStatus,
     getReadingMicrons, getErrorMicrons,
-    isDragging, getCFG
+    isDragging, isHovered, isActive, getCFG
   };
 })(window);
