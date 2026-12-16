@@ -80,11 +80,18 @@
       ],
       "LVL-02": [
         {
-          targetWidthPx: 240,
-          targetDeckOffsetPx: 0,
+          targetWidthPx: 200,
+          targetDeckOffsetPx: 10,
           widthTolerancePx: 4,
-          offsetTolerancePx: 6,
-          label: "Twin Ridge Span · Width+Height"
+          offsetTolerancePx: 0.08,
+          label: "West Gorge Span · W:200px H:10.000mm"
+        },
+        {
+          targetWidthPx: 230,
+          targetDeckOffsetPx: 12,
+          widthTolerancePx: 4,
+          offsetTolerancePx: 0.08,
+          label: "East Canyon Span · W:230px H:12.000mm"
         }
       ],
       "LVL-03": [
@@ -788,7 +795,7 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const bandHalf = b.levelCode === "LVL-01" ? 6 : CFG.TOLERANCE_WARN;
+        const bandHalf = (b.levelCode === "LVL-01" || b.levelCode === "LVL-02") ? 6 : CFG.TOLERANCE_WARN;
         const bandColor =
           nodeStatus === "SAFE" ? "rgba(16,185,129,0.18)"
             : nodeStatus === "READY" ? "rgba(56,189,248,0.18)"
@@ -798,8 +805,8 @@
         ctx.fillStyle = bandColor;
         ctx.fillRect(tx1 - 24, guideY - bandHalf, (tx2 - tx1) + 48, bandHalf * 2);
 
-        // Show target width brackets and numeric target guide in LVL-01 or when Laser Guide SW2 is active
-        if ((laserGuideOn || b.levelCode === "LVL-01") && b.calibration) {
+        // Show target width brackets and numeric target guide in LVL-01/LVL-02 or when Laser Guide SW2 is active
+        if ((laserGuideOn || b.levelCode === "LVL-01" || b.levelCode === "LVL-02") && b.calibration) {
           ctx.strokeStyle = tutorialHighlight === "bridge-span"
             ? `rgba(56, 189, 248, ${(0.65 + pulseWave * 0.35).toFixed(2)})`
             : "rgba(56, 189, 248, 0.9)";

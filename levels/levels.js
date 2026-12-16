@@ -323,10 +323,10 @@
     {
       id: 2,
       code: "LVL-02",
-      name: "Twin Ridge Ascent",
-      subtitle: "Balance two support pylons across rolling pine ridges",
+      name: "Mirror Switch Challenge",
+      subtitle: "Twin bridges, dual micrometers & 45° mirror relay",
       difficulty: "Technician",
-      parTimeSeconds: 60,
+      parTimeSeconds: 180,
       environment: {
         themeName: "Golden Pine Ridges",
         skyTop: "#132c4a",
@@ -388,124 +388,250 @@
         mistY: 470,
         mistHeight: 110,
         weatherType: "breeze",
-        particleCount: 22,
+        particleCount: 20,
         particleColor: "rgba(255, 246, 214, 0.42)",
-        windSpeedMs: 4.5,
+        windSpeedMs: 3.6,
         windDirection: 1,
         cloudTint: "rgba(255, 252, 245, 0.74)",
         cloudShadowTint: "rgba(176, 198, 212, 0.42)",
         cloudCount: 5
       },
       stations: {
-        base: { x: 115, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
-        summit: { x: 1160, width: 108, height: 50, bullwheelRadius: 18, label: "SUMMIT" }
+        base: { x: 95, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
+        summit: { x: 1185, width: 108, height: 50, bullwheelRadius: 18, label: "SUMMIT" }
       },
       terrainPoints: [
-        { x: 0, y: 565 },
-        { x: 180, y: 565 },
-        { x: 340, y: 520 },
-        { x: 470, y: 485 },
-        { x: 640, y: 565 },
-        { x: 835, y: 435 },
-        { x: 1020, y: 345 },
-        { x: 1110, y: 268 },
-        { x: 1280, y: 255 }
+        { x: 0, y: 390 },
+        { x: 165, y: 390 },
+        { x: 290, y: 415 },
+        { x: 325, y: 535 },
+        { x: 390, y: 555 },
+        { x: 455, y: 535 },
+        { x: 490, y: 415 },
+        { x: 545, y: 408 },
+        { x: 610, y: 420 },
+        { x: 690, y: 445 },
+        { x: 730, y: 555 },
+        { x: 805, y: 572 },
+        { x: 880, y: 555 },
+        { x: 920, y: 445 },
+        { x: 950, y: 450 },
+        { x: 960, y: 548 },
+        { x: 988, y: 548 },
+        { x: 998, y: 446 },
+        { x: 1018, y: 456 },
+        { x: 1095, y: 460 },
+        { x: 1120, y: 438 },
+        { x: 1280, y: 430 }
       ],
       towers: [
         {
           id: "T1",
-          x: 470,
-          height: 95,
+          x: 545,
+          height: 118,
           sheaveCount: 3,
           sheaveRadius: 8,
-          initialOffsetY: 14,
+          initialOffsetY: 0,
           targetOffsetY: 0,
           minOffsetY: -36,
           maxOffsetY: 36,
-          toleranceY: 5
+          toleranceY: 5,
+          passableBase: true,
+          archClearance: 48
         },
         {
           id: "T2",
-          x: 835,
-          height: 115,
+          x: 934,
+          height: 132,
           sheaveCount: 4,
           sheaveRadius: 8,
-          initialOffsetY: -16,
+          initialOffsetY: 0,
           targetOffsetY: 0,
           minOffsetY: -36,
           maxOffsetY: 36,
-          toleranceY: 5
+          toleranceY: 5,
+          passableBase: true,
+          archClearance: 48
         }
       ],
       bridges: [
         {
           id: "B1",
+          code: "B1",
           kind: "narrow-bridge",
-          x1: 516,
-          y1Offset: -18,
-          x2: 785,
-          y2Offset: -18,
-          sag: 16,
-          plankCount: 18,
-          postHeight: 20,
-          swayAmplitude: 1.8,
-          swayPhase: 0.5,
+          x1: 302,
+          fixedY1: 425,
+          x2: 478,
+          fixedY2: 425,
+          sag: 9,
+          initialDeckOffset: 14.35,
+          plankCount: 14,
+          postHeight: 18,
+          swayAmplitude: 0.9,
+          swayPhase: 0.3,
           deckColor: "#9a6b42",
+          cableColor: "#cbd5e1",
+          collidable: true
+        },
+        {
+          id: "B2",
+          code: "B2",
+          kind: "narrow-bridge",
+          x1: 702,
+          fixedY1: 457,
+          x2: 908,
+          fixedY2: 457,
+          sag: 10,
+          initialDeckOffset: 5.65,
+          plankCount: 16,
+          postHeight: 19,
+          swayAmplitude: 1.1,
+          swayPhase: 1.4,
+          deckColor: "#8c613b",
           cableColor: "#cbd5e1",
           collidable: true
         }
       ],
-      platforms: [
+      platforms: [],
+      laserEmitter: { x: 145, y: 295, dx: 1, dy: 0 },
+      opticalReceiver: { x: 805, y: 315, radius: 18, label: "OPTICAL SENSOR" },
+      opticalBarrier: { x: 610, topY: 356, bottomY: 422 },
+      mirrors: [
         {
-          id: "P1",
-          kind: "suspended-platform",
-          anchorMode: "cliff",
-          x: 378,
-          y: 478,
-          width: 78,
-          height: 12,
-          anchorX: 432,
-          anchorY: 495,
-          swayAmplitude: 1.3,
-          swayPhase: 1.1,
-          label: "DECK-1",
-          collidable: true
+          id: "MP1",
+          switchId: "SW1",
+          label: "West Mirror",
+          x: 390,
+          y: 295,
+          initialAngleDeg: 90,
+          targetAngleDeg: 135
         },
         {
-          id: "P2",
-          kind: "suspended-platform",
-          anchorMode: "cliff",
-          x: 970,
-          y: 332,
-          width: 84,
-          height: 12,
-          anchorX: 1028,
-          anchorY: 338,
-          swayAmplitude: 1.4,
-          swayPhase: 2.0,
-          label: "DECK-2",
-          collidable: true
+          id: "MP2",
+          switchId: "SW2",
+          label: "Upper Mirror",
+          x: 390,
+          y: 165,
+          initialAngleDeg: 45,
+          targetAngleDeg: 135
+        },
+        {
+          id: "MP3",
+          switchId: "SW3",
+          label: "East Mirror",
+          x: 805,
+          y: 165,
+          initialAngleDeg: 315,
+          targetAngleDeg: 45
         }
       ],
+      switches: [
+        {
+          id: "SW1",
+          code: "SW1",
+          kind: "mirror",
+          mirrorId: "MP1",
+          name: "Mirror MP1 (+45°)",
+          shortLabel: "MP1 +45°",
+          preferredX: 235,
+          description: "Rotates Mirror MP1 by +45° per toggle",
+          onColor: "#38bdf8",
+          offColor: "#38bdf8"
+        },
+        {
+          id: "SW2",
+          code: "SW2",
+          kind: "mirror",
+          mirrorId: "MP2",
+          name: "Mirror MP2 (+45°)",
+          shortLabel: "MP2 +45°",
+          preferredX: 505,
+          description: "Rotates Mirror MP2 by +45° per toggle",
+          onColor: "#a78bfa",
+          offColor: "#a78bfa"
+        },
+        {
+          id: "SW3",
+          code: "SW3",
+          kind: "mirror",
+          mirrorId: "MP3",
+          name: "Mirror MP3 (+45°)",
+          shortLabel: "MP3 +45°",
+          preferredX: 655,
+          description: "Rotates Mirror MP3 by +45° per toggle",
+          onColor: "#f59e0b",
+          offColor: "#f59e0b"
+        }
+      ],
+      hazards: [
+        { id: "GORGE-1", kind: "gorge-stream", x1: 298, x2: 482, killY: 505, label: "West Gorge" },
+        { id: "GORGE-2", kind: "gorge-stream", x1: 698, x2: 912, killY: 515, label: "East Canyon" },
+        { id: "TRENCH-1", kind: "canyon-trench", x1: 954, x2: 994, killY: 502, label: "Canyon Trench — Press [I] to Hop!" }
+      ],
+      routeHints: [
+        { x: 942, y: 446, text: "HOP [I] !" }
+      ],
+      destination: {
+        id: "GOAL-2",
+        x: 1058,
+        x1: 1020,
+        x2: 1098,
+        radius: 34,
+        label: "SUMMIT GOAL"
+      },
       sceneryProps: [
-        { id: "PINE-1", kind: "pine-cluster", x: 225, count: 4, scale: 1.0 },
-        { id: "PINE-2", kind: "pine-cluster", x: 645, count: 4, scale: 0.95 },
-        { id: "PINE-3", kind: "pine-cluster", x: 925, count: 3, scale: 0.9 },
-        { id: "BEACON-1", kind: "beacon", x: 405, height: 26, collidable: true },
-        { id: "ROCK-1", kind: "boulder", x: 580, radius: 12, collidable: true },
-        { id: "ROCK-2", kind: "boulder", x: 725, radius: 13, collidable: true }
+        { id: "STR-1", kind: "stream", x: 390, width: 118 },
+        { id: "STR-2", kind: "stream", x: 805, width: 136 },
+        { id: "PINE-1", kind: "pine-cluster", x: 205, count: 3, scale: 0.9 },
+        { id: "PINE-2", kind: "pine-cluster", x: 640, count: 3, scale: 0.9 },
+        { id: "PINE-3", kind: "pine-cluster", x: 1020, count: 2, scale: 0.85 }
       ],
       cable: {
         baseTensionKN: 54,
         minTensionKN: 35,
         maxTensionKN: 85,
         targetTensionKN: 58,
-        sagFactor: 13,
+        sagFactor: 10,
         cabinMassKg: 1650
       },
+      tutorialBadge: "MIRROR CHALLENGE",
+      tutorial: [
+        {
+          id: "l2-b1",
+          stepNumber: 1,
+          title: "Calibrate Bridge B1 & Micrometer M1",
+          text: "Widen B1 to 200 px ([E]/W+), lower deck near 10.0 mm ([-]/▼), dial Micrometer M1 to 10.000 mm, then press [K] or click B1-NODE to commit SAFE.",
+          highlight: "bridge-span"
+        },
+        {
+          id: "l2-b2",
+          stepNumber: 2,
+          title: "Calibrate Bridge B2 & Micrometer M2",
+          text: "Select B2 ([ or ] or click B2), widen to 230 px, raise deck near 12.0 mm ([=]/▲), dial Micrometer M2 to 12.000 mm, and press [K] to commit B2-NODE SAFE.",
+          highlight: "micrometer"
+        },
+        {
+          id: "l2-mirrors",
+          stepNumber: 3,
+          title: "Align Mirrors with 45° Switches",
+          text: "Toggle SW1, SW2, and SW3 (click switches/pills or X/F). Every toggle rotates its mirror +45°! Route the laser beam MP1→MP2→MP3 into the Optical Sensor to open the Barrier.",
+          highlight: "switches"
+        },
+        {
+          id: "l2-route",
+          stepNumber: 4,
+          title: "Cross Bridges & Hop the Trench",
+          text: "Press [G] to launch the marble! Ride across B1, pass the open Barrier, cross B2, and press [I] (or ▲ Hop) before the East Trench to land in Summit Goal. You have 3 lives & 180s!",
+          highlight: "marble"
+        }
+      ],
       objectives: {
         maxDeflectionDeg: 7,
-        description: "Synchronize Twin Ridge roller batteries for smooth transition."
+        requireMarbleGoal: true,
+        requireOpticalAlignment: true,
+        maxLives: 3,
+        timeLimitSeconds: 180,
+        description: "Calibrate bridges B1 & B2 with dual micrometers, align mirrors via 45° switches, and hop to Summit Goal."
       }
     },
     {

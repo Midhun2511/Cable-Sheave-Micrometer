@@ -35,13 +35,14 @@
     TOL_WARN_MM: 0.50
   });
 
+  function createMicrometerInstance(defaultBridgeIndex) {
   const state = {
     readingMM: 0,
     bridgeOffsetMM: 0,
     outOfSpan: false,
     targetMM: 0,
     thimbleAngle: 0,
-    bridgeIndex: null,
+    bridgeIndex: defaultBridgeIndex == null ? null : defaultBridgeIndex,
     dragging: false,
     dragStartX: 0,
     dragLastX: 0,
@@ -573,7 +574,7 @@
   function isActive() { return state.dragging || state.hovered || state.keyActive; }
   function getCFG() { return CFG; }
 
-  globalScope.Micrometer = {
+  return {
     attach, bindCanvas, resizeCanvas, cancelDrag, update, draw,
     coarseIncrease, coarseDecrease,
     fineIncrease, fineDecrease,
@@ -582,4 +583,10 @@
     getReadingMicrons, getErrorMicrons,
     isDragging, isHovered, isActive, getCFG
   };
+  }
+
+  const primary = createMicrometerInstance(null);
+  primary.createInstance = createMicrometerInstance;
+  globalScope.Micrometer = primary;
+  globalScope.Micrometer2 = createMicrometerInstance(1);
 })(window);

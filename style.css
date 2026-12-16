@@ -2292,3 +2292,75 @@ body.reduced-motion *::before {
     box-shadow: 0 0 0 2.5px rgba(56, 189, 248, 0.95), 0 0 22px rgba(56, 189, 248, 0.55);
   }
 }
+
+/* === PHASE 10: Dual Micrometers, Mirror Status & Lose Modal === */
+.target-calibration-hud.has-extra-metrics {
+  left: 21%;
+  width: 45.4%;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.micrometer-channels {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.micrometer-channel {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.micrometer-dock.is-dual {
+  flex: 1.95 1 356px;
+}
+
+.micrometer-dock.is-dual .micrometer-channel {
+  padding-right: 6px;
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.micrometer-dock.is-dual .micrometer-channel:last-child {
+  padding-right: 0;
+  border-right: none;
+}
+
+.micrometer-dock.is-dual .micrometer-canvas {
+  min-width: 140px;
+  height: 56px;
+}
+
+.micrometer-dock.is-dual .dock-mini-btn {
+  min-width: 20px;
+  width: 20px;
+  height: 22px;
+  font-size: 9px;
+}
+
+.micrometer-dock.is-dual ~ .bridge-dock,
+.bottom-gameplay-bar.has-dual-micrometers .bridge-dock {
+  flex: 1.75 1 312px;
+}
+
+.bottom-gameplay-bar.has-dual-micrometers .calibration-dock {
+  flex: 0.9 1 154px;
+}
+
+.bottom-gameplay-bar.has-dual-micrometers .marble-dock {
+  flex: 0.85 1 150px;
+}
+
+.bottom-gameplay-bar.has-dual-micrometers .switches-dock {
+  flex: 1.0 1 174px;
+}
+
+.modal-badge--danger {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #fecaca;
+}

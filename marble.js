@@ -53,7 +53,7 @@
     input: { left: false, right: false, hop: false, brake: false },
     inputSources: { left: {}, right: {}, hop: {}, brake: {} },
     getLevel: null, getColliders: null,
-    getTerrainYAt: null, getBridgeYAt: null, getCatchNetYAt: null,
+    getTerrainYAt: null, getBridgeYAt: null, getCatchNetYAt: null, getActiveBarrier: null,
     onLand: null, onFall: null, onHop: null, onCatchNetBounce: null, onRespawn: null,
     initialized: false
   };
@@ -64,6 +64,7 @@
     state.getTerrainYAt = host.getTerrainYAt;
     state.getBridgeYAt = host.getBridgeYAt;
     state.getCatchNetYAt = host.getCatchNetYAt || null;
+    state.getActiveBarrier = host.getActiveBarrier || null;
     state.onLand = host.onLand || null;
     state.onFall = host.onFall || null;
     state.onHop = host.onHop || null;
@@ -242,29 +243,36 @@
   function checkFall() {
     if (state.isDead) return;
     if (state.y - state.radius > PHYSICS.FALL_KILL_Y) {
-      triggerFall();
+      triggerFall("fall", "Fell out of bounds");
       return;
+    }
+    if (state.getActiveBarrier) {
+      const bar = state.getActiveBarrier();
+      if (bar && state.x + state.radius >= bar.x - 6 && state.x - state.radius <= bar.x + 6 && state.y + state.radius > bar.topY && state.y - state.radius < bar.bottomY) {
+        triggerFall("barrier", "Optical Barrier Locked — align mirrors MP1–MP3!");
+        return;
+      }
     }
     const level = state.getLevel ? state.getLevel() : null;
     if (level && Array.isArray(level.hazards)) {
       for (let i = 0; i < level.hazards.length; i += 1) {
         const hz = level.hazards[i];
         if (state.x >= hz.x1 && state.x <= hz.x2 && state.y + state.radius >= hz.killY) {
-          triggerFall();
+          triggerFall("hazard", hz.label || "Hazard");
           return;
         }
       }
     }
   }
 
-  function triggerFall() {
+  function triggerFall(reason, detail) {
     if (state.isDead) return;
     state.isDead = true;
     state.autoRoll = false;
     state.respawnTimer = 0.9;
     state.vx = 0; state.vy = 0;
     state.grounded = false; state.onSurfaceId = null; state.surfaceKind = null;
-    if (state.onFall) { try { state.onFall(); } catch (_e) {} }
+    if (state.onFall) { try { state.onFall(reason || "fall", detail || ""); } catch (_e) {} }
   }
 
   function update(dt) {

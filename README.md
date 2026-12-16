@@ -1,6 +1,6 @@
-# Cable-Sheave Calibration Challenge (Phase 9: Level 1 – Beginner Calibration)
+# Cable-Sheave Calibration Challenge (Phase 10: Level 2 – Mirror Switch Challenge)
 
-A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude mountain tramways. Phase 9 delivers the complete, playable **Level 1 – Beginner Calibration (`LVL-01`: Alpine Valley Crossing)** featuring a calm mountain tramway basin, one precision micrometer mechanism, one adjustable narrow bridge spanning a glacial gorge, a rolling steel marble with slope physics, live target calibration measurements, an interactive auto-advancing 5-step beginner tutorial, and a Summit Goal destination with full level completion & progression to Levels 2–5.
+A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude mountain tramways. Includes the complete playable **Level 1 – Beginner Calibration (`LVL-01`)** and **Level 2 – Mirror Switch Challenge (`LVL-02`: Golden Pine Ridges)** featuring dual adjustable bridges, dual precision micrometers (`M1`/`M2`), rotating optical mirror panels (`MP1`–`MP3`) toggled in exact `+45°` increments by interactive switches (`SW1`–`SW3`), live 2D laser beam reflection, a canyon jump hazard, and a complete win/lose progression system.
 
 ## Folder Structure
 
@@ -15,8 +15,9 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 │   └── levels.js         # 5 level blueprints, environments, platforms, bridges & geometry utils
 ├── marble.js             # Rolling marble physics engine & catch-net support
 ├── bridge.js             # Adjustable bridge decks, span handles & calibration nodes
-├── micrometer.js         # Precision micrometer dial (mouse drag, wheel, Shift+WASD)
-├── switches.js           # Interactive switches (SW1 Damper, SW2 Laser, SW3 Catch Net) & Release Gate
+├── micrometer.js       # Dual precision micrometer dials (M1/M2; mouse drag, wheel, Shift+WASD)
+├── mirrors.js            # Optical laser emitter, rotating +45° mirror panels, sensor & barrier
+├── switches.js           # Interactive switches (utility & +45° mirror toggles) & Release Gate
 ├── index.html            # Entry HTML page with 16:9 stage, docks, quick keys modal & overlays
 ├── style.css             # Responsive stage, glassmorphic menus, compact docks & interaction glow
 ├── script.js             # Core engine loop, unified mouse/keyboard controller & renderer
@@ -36,7 +37,14 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 - **Target Calibration Readout & Beginner Tutorial**: Top-center Target Measurement strip and interactive 5-step **Beginner Guide** (`Guide` toggle in top HUD) walk the player through widening Bridge `B1` (`220 px`), lowering the deck (`10.000 mm`), fine-tuning on the Micrometer (`±0.080 mm`), committing `B1-NODE` to `SAFE`, and launching the rolling marble.
 - **Complete Playable End-to-End Flow**: Calibrating and committing `B1-NODE` unlocks the Release Gate (`G` / Gate click), sending the marble rolling down the approach ramp, across the calibrated bridge, through Pylon `T1`'s portal arch, and into the **Summit Goal** receiving bay to complete Level 1 and unlock Level 2.
 
-## Controls (Phases 1–8)
+## Phase 10 Level 2 Highlights (`LVL-02`: Mirror Switch Challenge)
+
+- **Golden Pine Ridges Environment**: New mountain tramway sector with dual gorge bridges (`B1`: `200 px` @ `10.000 mm`, `B2`: `230 px` @ `12.000 mm`), an **Optical Emitter**, **Optical Sensor**, **Optical Barrier Gate**, and an **East Canyon Trench** requiring a timed marble hop (`I`).
+- **Rotating Mirror Panels (`MP1`–`MP3`) & Exact `+45°` Switches**: Toggling `SW1`–`SW3` (canvas switch, dock pill, `F`, or `Toggle` button) rotates its connected mirror panel **exactly `+45°`** per activation, updating the panel visually with protractor ticks and live laser beam reflections (`MP1: 135°`, `MP2: 135°`, `MP3: 45°` energize the Optical Sensor and open the Optical Barrier).
+- **Dual Micrometer Dock (`M1` & `M2`)**: Calibrating both `B1-NODE` (`M1`) and `B2-NODE` (`M2`) to `SAFE` unlocks marble release.
+- **Complete Win & Lose System**: `LVL-02` tracks **3 crossing lives** and a **180-second timer**. Falling into a gorge/trench or hitting a closed optical barrier deducts 1 life; losing all 3 lives or letting time expire triggers the **Level Failed** modal with instant Retry (`R`). Reaching the Summit Goal with both bridges calibrated and the optical barrier open wins `LVL-02` and unlocks `LVL-03`.
+
+## Controls (Phases 1–10)
 
 ### Mouse Click & Drag
 - **Hover / Highlight**: Hovering interactive towers, bridge decks, bridge span handles, switches (`SW1`–`SW3`), the Marble Release Gate, or the Micrometer highlights the control, switches the cursor, and displays an action hint.
@@ -58,7 +66,7 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 - **`X` / `F`**: Cycle / toggle active interactive switch (`SW1`–`SW3`).
 - **`G`**: Release marble onto the calibrated bridge (only when all nodes are `SAFE`).
 - **`J` / `L` / `I` / `B` / `M`**: Roll marble left / right, hop, reset marble, or toggle Drive Mode.
-- **`R`**: Restart the active level (works during Gameplay, Pause, and Level Complete).
+- **`R`**: Restart the active level (works during Gameplay, Pause, Level Complete, and Level Failed).
 - **`Enter`**: Dispatch the tram once all towers are aligned and all bridge calibration nodes are `SAFE`.
 - **`1` – `5`**: Switch between unlocked level sectors.
 - **`?` or `F1`**: Toggle the in-game Keyboard & Mouse Controls cheatsheet.

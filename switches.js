@@ -112,6 +112,12 @@
     if (level.destination) {
       blocked.push({ x: level.destination.x, pad: 64 });
     }
+    if (level.opticalBarrier) {
+      blocked.push({ x: level.opticalBarrier.x, pad: 38 });
+    }
+    if (level.laserEmitter) {
+      blocked.push({ x: level.laserEmitter.x, pad: 28 });
+    }
     return blocked;
   }
 
@@ -161,6 +167,10 @@
     state.releaseGate.openAnim = 0;
     takenXs.push(gateX);
 
+    const defs = Array.isArray(level.switches) && level.switches.length > 0
+      ? level.switches
+      : SWITCH_DEFS;
+
     const firstBridge = (level.bridges && level.bridges[0]) || null;
     const lastBridge = (level.bridges && level.bridges[level.bridges.length - 1]) || firstBridge;
     const preferredXs = [
@@ -169,19 +179,30 @@
       lastBridge ? Math.min(summitLeft - 45, Math.max(840, lastBridge.x2 + 56)) : 920
     ];
 
-    state.switches = SWITCH_DEFS.map((def, idx) => {
-      const x = findClearX(preferredXs[idx], blocked, gateX + 46, summitLeft - 38, takenXs);
+    state.switches = defs.map((def, idx) => {
+      const targetX = typeof def.preferredX === "number" ? def.preferredX : preferredXs[idx % preferredXs.length];
+      const x = findClearX(targetX, blocked, gateX + 42, summitLeft - 38, takenXs);
       takenXs.push(x);
       const groundY = state.getTerrainYAt ? state.getTerrainYAt(x) : 540;
       // Keep switch housings well above the bottom dock strip (y <= 532 in 720p)
       const y = Math.min(groundY - CFG.POST_HEIGHT, 526);
       return {
-        ...def,
+        id: def.id || `SW${idx + 1}`,
+        code: def.code || def.id || `SW${idx + 1}`,
+        kind: def.kind || "damper",
+        name: def.name || `Switch ${idx + 1}`,
+        shortLabel: def.shortLabel || def.id || `SW${idx + 1}`,
+        description: def.description || "",
+        mirrorId: def.mirrorId || null,
+        rotateStepDeg: def.rotateStepDeg || 45,
+        onColor: def.onColor || "#38bdf8",
+        offColor: def.offColor || "#64748b",
         index: idx,
         x,
         groundY,
         y,
         isOn: false,
+        toggleCount: 0,
         animTilt: -1, // -1 (OFF) to +1 (ON)
         pulseTime: 0
       };
@@ -195,6 +216,7 @@
   function reset() {
     state.switches.forEach((sw) => {
       sw.isOn = false;
+      sw.toggleCount = 0;
       sw.animTilt = -1;
       sw.pulseTime = 0;
     });
@@ -205,7 +227,11 @@
 
   function findSwitch(idOrIndex) {
     if (typeof idOrIndex === "number") return state.switches[idOrIndex] || null;
-    return state.switches.find((sw) => sw.id === idOrIndex || sw.kind === idOrIndex) || null;
+    return (
+      state.switches.find((sw) => sw.id === idOrIndex) ||
+      state.switches.find((sw) => sw.kind === idOrIndex) ||
+      null
+    );
   }
 
   function selectSwitch(delta) {
@@ -226,6 +252,7 @@
     const boolNext = Boolean(nextOn);
     if (sw.isOn === boolNext) return sw;
     sw.isOn = boolNext;
+    sw.toggleCount += 1;
     sw.pulseTime = 0.4;
     if (state.onToggle) {
       try {
@@ -335,17 +362,17 @@
   }
 
   function isDamperOn() {
-    const sw = findSwitch("SW1");
+    const sw = state.switches.find((s) => s.kind === "damper");
     return Boolean(sw && sw.isOn);
   }
 
   function isLaserGuideOn() {
-    const sw = findSwitch("SW2");
+    const sw = state.switches.find((s) => s.kind === "laser");
     return Boolean(sw && sw.isOn);
   }
 
   function isCatchNetOn() {
-    const sw = findSwitch("SW3");
+    const sw = state.switches.find((s) => s.kind === "net");
     return Boolean(sw && sw.isOn);
   }
 
@@ -554,13 +581,22 @@
       }
 
       // Label above switch
-      const tag = `${sw.code} ${sw.isOn ? "ON" : "OFF"}`;
+      let tag = `${sw.code} ${sw.isOn ? "ON" : "OFF"}`;
+      let borderCol = isHovered || isSelected ? "#38bdf8" : color;
+      if (sw.kind === "mirror" && globalScope.MirrorSystem) {
+        const mp = globalScope.MirrorSystem.findBySwitch(sw.id);
+        if (mp) {
+          const aligned = globalScope.MirrorSystem.isMirrorPlaneAligned(mp);
+          tag = `${sw.code}·${mp.angleDeg}°${aligned ? " ✓" : ""}`;
+          if (aligned && !isHovered && !isSelected) borderCol = "#10b981";
+        }
+      }
       ctx.font = "700 9.5px 'Consolas', monospace";
       const tw = ctx.measureText(tag).width + 10;
       ctx.fillStyle = "rgba(10, 19, 31, 0.88)";
       roundRectPath(ctx, sw.x - tw * 0.5, sw.y - 43, tw, 15, 4);
       ctx.fill();
-      ctx.strokeStyle = isHovered || isSelected ? "#38bdf8" : color;
+      ctx.strokeStyle = borderCol;
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.fillStyle = sw.isOn ? "#ecfdf5" : "#cbd5e1";

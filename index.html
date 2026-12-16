@@ -21,7 +21,7 @@
       .micrometer-canvas {
         display: block;
         width: 100%;
-        min-width: 200px;
+        min-width: 140px;
         height: 62px;
         background: radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
                     linear-gradient(180deg, #0b1420 0%, #060c15 100%);
@@ -29,6 +29,9 @@
         border-radius: 7px;
         cursor: grab;
         touch-action: none;
+      }
+      .micrometer-dock:not(.is-dual) .micrometer-canvas {
+        min-width: 200px;
       }
       .micrometer-canvas:active { cursor: grabbing; }
 
@@ -91,7 +94,7 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 9</span>
+            <span class="phase-badge">PHASE 10</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
@@ -132,16 +135,24 @@
             <span class="target-metric__label">BRIDGE NODE</span>
             <strong class="target-metric__value" id="target-node-readout">UNSAFE</strong>
           </div>
+          <div class="target-metric is-hidden" id="target-metric-mirrors">
+            <span class="target-metric__label">MIRRORS · 45°</span>
+            <strong class="target-metric__value" id="target-mirrors-readout">0 / 3</strong>
+          </div>
           <div class="target-metric" id="target-metric-goal">
             <span class="target-metric__label">MARBLE GOAL</span>
             <strong class="target-metric__value" id="target-goal-readout">AT GATE</strong>
           </div>
+          <div class="target-metric is-hidden" id="target-metric-vitals">
+            <span class="target-metric__label">LIVES / TIME</span>
+            <strong class="target-metric__value" id="target-vitals-readout">3 · 180s</strong>
+          </div>
         </aside>
 
-        <!-- Phase 9: Guided Tutorial Panel (Level 1) -->
+        <!-- Phase 9/10: Guided Tutorial / Challenge Brief Panel -->
         <aside id="tutorial-panel" class="tutorial-panel is-hidden" aria-label="Calibration Tutorial Guide">
           <div class="tutorial-panel__header">
-            <span class="tutorial-panel__badge">BEGINNER GUIDE</span>
+            <span id="tutorial-badge" class="tutorial-panel__badge">BEGINNER GUIDE</span>
             <span id="tutorial-step-counter" class="tutorial-panel__step">Step 1 / 5</span>
             <button type="button" id="tutorial-btn-close" class="tutorial-panel__close" title="Hide Tutorial Guide">&times;</button>
           </div>
@@ -276,43 +287,78 @@
             </div>
           </aside>
 
-          <!-- Micrometer dock (Phase 6 + 8) -->
-          <aside id="micrometer-dock" class="micrometer-dock" aria-label="Cable-Sheave Micrometer">
-            <div class="dock-row">
-              <div class="dock-tower-info">
-                <span id="dock-micrometer-badge" class="dock-badge dock-badge--amber">µm</span>
-                <div class="dock-tower-meta">
-                  <strong id="dock-micrometer-reading" class="dock-offset">0.000 mm</strong>
-                  <span id="dock-micrometer-target" class="dock-status">Target: 0.000 mm</span>
+          <!-- Micrometer dock (Phase 6 + 8 + 10 Dual Micrometer Support) -->
+          <aside id="micrometer-dock" class="micrometer-dock" aria-label="Cable-Sheave Micrometers">
+            <div class="micrometer-channels">
+              <div id="micrometer-channel-1" class="micrometer-channel">
+                <div class="dock-row">
+                  <div class="dock-tower-info">
+                    <span id="dock-micrometer-badge" class="dock-badge dock-badge--amber">µm</span>
+                    <div class="dock-tower-meta">
+                      <strong id="dock-micrometer-reading" class="dock-offset">0.000 mm</strong>
+                      <span id="dock-micrometer-target" class="dock-status">Target: 0.000 mm</span>
+                    </div>
+                  </div>
+                  <div class="dock-nudge-controls" role="group" aria-label="Micrometer 1 Thimble Controls">
+                    <button type="button" id="btn-micrometer-coarse-down" class="dock-mini-btn" title="Coarse decrease -50 µm (Shift+A / Shift+Left)">&#9664;&#9664;</button>
+                    <button type="button" id="btn-micrometer-fine-down" class="dock-mini-btn" title="Fine decrease -5 µm (Shift+S / Shift+Down)">&#9664;</button>
+                    <button type="button" id="btn-micrometer-fine-up" class="dock-mini-btn" title="Fine increase +5 µm (Shift+W / Shift+Up)">&#9654;</button>
+                    <button type="button" id="btn-micrometer-coarse-up" class="dock-mini-btn" title="Coarse increase +50 µm (Shift+D / Shift+Right)">&#9654;&#9654;</button>
+                  </div>
+                </div>
+
+                <canvas
+                  id="micrometer-canvas"
+                  class="micrometer-canvas"
+                  width="230"
+                  height="62"
+                  aria-label="Micrometer 1 Measurement Dial"
+                ></canvas>
+
+                <div class="dock-row">
+                  <span id="dock-micrometer-state" class="dock-status">STATE: OK</span>
+                  <span id="dock-micrometer-hint" class="dock-status">Drag dial · Shift+WASD · Z zero</span>
                 </div>
               </div>
-              <div class="dock-nudge-controls" role="group" aria-label="Micrometer Thimble Controls">
-                <button type="button" id="btn-micrometer-coarse-down" class="dock-mini-btn" title="Coarse decrease -50 µm (Shift+A / Shift+Left)">&#9664;&#9664;</button>
-                <button type="button" id="btn-micrometer-fine-down" class="dock-mini-btn" title="Fine decrease -5 µm (Shift+S / Shift+Down)">&#9664;</button>
-                <button type="button" id="btn-micrometer-fine-up" class="dock-mini-btn" title="Fine increase +5 µm (Shift+W / Shift+Up)">&#9654;</button>
-                <button type="button" id="btn-micrometer-coarse-up" class="dock-mini-btn" title="Coarse increase +50 µm (Shift+D / Shift+Right)">&#9654;&#9654;</button>
+
+              <div id="micrometer-channel-2" class="micrometer-channel is-hidden">
+                <div class="dock-row">
+                  <div class="dock-tower-info">
+                    <span id="dock-micrometer2-badge" class="dock-badge dock-badge--amber">µm2</span>
+                    <div class="dock-tower-meta">
+                      <strong id="dock-micrometer2-reading" class="dock-offset">0.000 mm</strong>
+                      <span id="dock-micrometer2-target" class="dock-status">Target: 0.000 mm</span>
+                    </div>
+                  </div>
+                  <div class="dock-nudge-controls" role="group" aria-label="Micrometer 2 Thimble Controls">
+                    <button type="button" id="btn-micrometer2-coarse-down" class="dock-mini-btn" title="M2 Coarse decrease -50 µm">&#9664;&#9664;</button>
+                    <button type="button" id="btn-micrometer2-fine-down" class="dock-mini-btn" title="M2 Fine decrease -5 µm">&#9664;</button>
+                    <button type="button" id="btn-micrometer2-fine-up" class="dock-mini-btn" title="M2 Fine increase +5 µm">&#9654;</button>
+                    <button type="button" id="btn-micrometer2-coarse-up" class="dock-mini-btn" title="M2 Coarse increase +50 µm">&#9654;&#9654;</button>
+                  </div>
+                </div>
+
+                <canvas
+                  id="micrometer-canvas-2"
+                  class="micrometer-canvas"
+                  width="180"
+                  height="62"
+                  aria-label="Micrometer 2 Measurement Dial"
+                ></canvas>
+
+                <div class="dock-row">
+                  <span id="dock-micrometer2-state" class="dock-status">STATE: OK</span>
+                  <span id="dock-micrometer2-hint" class="dock-status">B2 Dial · Drag / Wheel</span>
+                </div>
               </div>
-            </div>
-
-            <canvas
-              id="micrometer-canvas"
-              class="micrometer-canvas"
-              width="230"
-              height="62"
-              aria-label="Micrometer Measurement Dial"
-            ></canvas>
-
-            <div class="dock-row">
-              <span id="dock-micrometer-state" class="dock-status">STATE: OK</span>
-              <span id="dock-micrometer-hint" class="dock-status">Drag dial · Shift+WASD · Z zero</span>
             </div>
           </aside>
         </div>
 
-        <!-- Phase 9: In-game Quick Keyboard & Mouse Guide Modal -->
+        <!-- Phase 10: In-game Quick Keyboard & Mouse Guide Modal -->
         <section id="controls-quick-modal" class="screen-overlay screen-modal" aria-label="Keyboard and Mouse Quick Guide" hidden>
           <div class="modal-card modal-card--wide glass-panel">
-            <div class="modal-badge">PHASE 9 &middot; CONTROLS CHEATSHEET</div>
+            <div class="modal-badge">PHASE 10 &middot; CONTROLS CHEATSHEET</div>
             <h2 class="modal-title">Keyboard &amp; Mouse Controls</h2>
             <div class="quick-controls-grid">
               <div class="quick-group">
@@ -620,12 +666,32 @@
               <div class="metric-box"><span>Towers Calibrated</span><strong id="complete-towers">1 / 1</strong></div>
               <div class="metric-box"><span>Calibration Nodes</span><strong id="complete-bridges">1 / 1</strong></div>
               <div class="metric-box"><span>Micrometer Precision</span><strong id="complete-micrometer">±5 µm</strong></div>
+              <div id="complete-extra-box" class="metric-box" hidden><span id="complete-extra-label">Mirror Relay</span><strong id="complete-extra-value">3 / 3</strong></div>
             </div>
             <div class="modal-actions modal-actions--row">
               <button type="button" id="complete-btn-next" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Next Sector &#8594;</strong></span></button>
               <button type="button" id="complete-btn-replay" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Replay</strong></span></button>
               <button type="button" id="complete-btn-levels" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Level Select</strong></span></button>
               <button type="button" id="complete-btn-main-menu" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Main Menu</strong></span></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Screen 6B: Level Failed (Lose System) -->
+        <section id="screen-level-failed" class="screen-overlay screen-modal" data-screen="LEVEL_FAILED" aria-label="Level Failed" hidden>
+          <div class="modal-card modal-card--wide glass-panel">
+            <div id="failed-level-badge" class="modal-badge modal-badge--danger">SECTOR FAILED</div>
+            <h2 id="failed-level-title" class="modal-title">Calibration Failed</h2>
+            <p id="failed-level-reason" class="modal-subtitle">All marble attempts were lost on the canyon route.</p>
+            <div class="complete-metrics-grid">
+              <div class="metric-box"><span>Bridge Nodes</span><strong id="failed-bridges">0 / 2</strong></div>
+              <div class="metric-box"><span>Mirrors Aligned</span><strong id="failed-mirrors">0 / 3</strong></div>
+              <div class="metric-box"><span>Attempts Left</span><strong id="failed-lives">0 / 3</strong></div>
+            </div>
+            <div class="modal-actions modal-actions--row">
+              <button type="button" id="failed-btn-retry" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Retry Level (R)</strong></span></button>
+              <button type="button" id="failed-btn-levels" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Level Select</strong></span></button>
+              <button type="button" id="failed-btn-main-menu" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Main Menu</strong></span></button>
             </div>
           </div>
         </section>
@@ -655,6 +721,7 @@
     <script src="bridge.js"></script>
     <script src="micrometer.js"></script>
     <script src="switches.js"></script>
+    <script src="mirrors.js"></script>
     <script src="script.js"></script>
   </body>
 </html>
