@@ -115,9 +115,9 @@
       id: 1,
       code: "LVL-01",
       name: "Alpine Valley Crossing",
-      subtitle: "Single-tower alignment over a calm glacial basin",
-      difficulty: "Apprentice",
-      parTimeSeconds: 45,
+      subtitle: "Beginner Calibration — Valley bridge & micrometer precision",
+      difficulty: "Beginner",
+      parTimeSeconds: 60,
       environment: {
         themeName: "Morning Glacial Basin",
         skyTop: "#143052",
@@ -177,99 +177,147 @@
         rockAccentColor: "rgba(24, 37, 50, 0.45)",
         snowRimThickness: 3.5,
         mistColor: "rgba(218, 238, 250, 0.25)",
-        mistY: 500,
+        mistY: 495,
         mistHeight: 115,
         weatherType: "clear",
-        particleCount: 16,
+        particleCount: 14,
         particleColor: "rgba(255, 255, 255, 0.45)",
-        windSpeedMs: 2.0,
+        windSpeedMs: 1.8,
         windDirection: 1,
         cloudTint: "rgba(255, 255, 255, 0.78)",
         cloudShadowTint: "rgba(186, 210, 230, 0.45)",
         cloudCount: 4
       },
       stations: {
-        base: { x: 120, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
-        summit: { x: 1150, width: 108, height: 50, bullwheelRadius: 18, label: "SUMMIT" }
+        base: { x: 105, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
+        summit: { x: 1170, width: 108, height: 50, bullwheelRadius: 18, label: "SUMMIT" }
       },
       terrainPoints: [
-        { x: 0, y: 545 },
-        { x: 180, y: 545 },
-        { x: 360, y: 595 },
-        { x: 640, y: 615 },
-        { x: 880, y: 495 },
-        { x: 1080, y: 310 },
-        { x: 1280, y: 295 }
+        { x: 0, y: 435 },
+        { x: 175, y: 435 },
+        { x: 225, y: 438 },
+        { x: 380, y: 450 },
+        { x: 408, y: 550 },
+        { x: 490, y: 568 },
+        { x: 572, y: 550 },
+        { x: 600, y: 450 },
+        { x: 760, y: 458 },
+        { x: 945, y: 468 },
+        { x: 1045, y: 468 },
+        { x: 1070, y: 448 },
+        { x: 1280, y: 440 }
       ],
       towers: [
         {
           id: "T1",
-          x: 640,
-          height: 225,
+          x: 760,
+          height: 165,
           sheaveCount: 3,
           sheaveRadius: 8,
-          initialOffsetY: -12,
+          initialOffsetY: 0,
           targetOffsetY: 0,
           minOffsetY: -38,
           maxOffsetY: 38,
-          toleranceY: 6
+          toleranceY: 6,
+          passableBase: true,
+          archClearance: 48
         }
       ],
       bridges: [
         {
           id: "B1",
+          code: "B1",
           kind: "narrow-bridge",
-          x1: 255,
-          y1Offset: -18,
-          x2: 465,
-          y2Offset: -18,
-          sag: 12,
+          x1: 392,
+          fixedY1: 460,
+          x2: 588,
+          fixedY2: 460,
+          sag: 8,
+          initialDeckOffset: 16.35,
           plankCount: 14,
           postHeight: 18,
-          swayAmplitude: 1.2,
+          swayAmplitude: 0.4,
           swayPhase: 0.2,
           deckColor: "#92623a",
           cableColor: "#cbd5e1",
           collidable: true
         }
       ],
-      platforms: [
+      platforms: [],
+      hazards: [
         {
-          id: "P1",
-          kind: "suspended-platform",
-          anchorMode: "cliff",
-          x: 912,
-          y: 416,
-          width: 92,
-          height: 12,
-          anchorX: 985,
-          anchorY: 396,
-          swayAmplitude: 1.0,
-          swayPhase: 0.7,
-          label: "OBS-1",
-          collidable: true
+          id: "GORGE-1",
+          kind: "gorge-stream",
+          x1: 385,
+          x2: 595,
+          killY: 522,
+          label: "Glacial Gorge"
         }
       ],
+      destination: {
+        id: "GOAL-1",
+        x: 995,
+        x1: 955,
+        x2: 1038,
+        radius: 34,
+        label: "SUMMIT GOAL"
+      },
       sceneryProps: [
-        { id: "STR-1", kind: "stream", x: 315, width: 110 },
-        { id: "PINE-1", kind: "pine-cluster", x: 215, count: 3, scale: 0.9 },
-        { id: "PINE-2", kind: "pine-cluster", x: 525, count: 3, scale: 1.0 },
-        { id: "PINE-3", kind: "pine-cluster", x: 825, count: 4, scale: 0.95 },
-        { id: "CHALET-1", kind: "chalet", x: 748, scale: 0.9 },
-        { id: "ROCK-1", kind: "boulder", x: 495, radius: 13, collidable: true },
-        { id: "ROCK-2", kind: "boulder", x: 1020, radius: 14, collidable: true }
+        { id: "STR-1", kind: "stream", x: 490, width: 136 },
+        { id: "PINE-1", kind: "pine-cluster", x: 265, count: 3, scale: 0.85 },
+        { id: "PINE-2", kind: "pine-cluster", x: 675, count: 3, scale: 0.9 },
+        { id: "PINE-3", kind: "pine-cluster", x: 905, count: 3, scale: 0.85 },
+        { id: "CHALET-1", kind: "chalet", x: 318, scale: 0.85 }
       ],
       cable: {
         baseTensionKN: 48,
         minTensionKN: 30,
         maxTensionKN: 75,
         targetTensionKN: 50,
-        sagFactor: 14,
+        sagFactor: 10,
         cabinMassKg: 1400
       },
+      tutorial: [
+        {
+          id: "span",
+          stepNumber: 1,
+          title: "Widen the Narrow Bridge",
+          text: "Bridge B1 is too short for the gorge (196 px vs target 220 px). Press [E], click W+, or drag the bridge side handles outward until Width reaches 220 px (±4 px).",
+          highlight: "bridge-span"
+        },
+        {
+          id: "height",
+          stepNumber: 2,
+          title: "Lower the Bridge Deck",
+          text: "Next, bring the deck near the dashed cyan guide (10.000 mm). Press [-], click ▼, or drag the bridge deck down until it is close to 10.0 mm.",
+          highlight: "bridge-deck"
+        },
+        {
+          id: "micrometer",
+          stepNumber: 3,
+          title: "Fine-Tune with the Micrometer",
+          text: "Dial the Micrometer to 10.000 mm (±0.080 mm). Drag the thimble dial ↔, scroll the mouse wheel, or use Shift+W/S/A/D (or ◄/► buttons) until the dial turns GREEN.",
+          highlight: "micrometer"
+        },
+        {
+          id: "commit",
+          stepNumber: 4,
+          title: "Commit Calibration Node",
+          text: "Target calibration matched! Press [K], click Commit [K], or click the B1-NODE chip above the bridge to lock calibration to SAFE.",
+          highlight: "commit"
+        },
+        {
+          id: "release",
+          stepNumber: 5,
+          title: "Release Marble to Destination",
+          text: "Bridge SAFE! Press [G], click Release Marble, or click the green Gate on the track to launch the marble across Bridge B1 to the Summit Goal!",
+          highlight: "marble"
+        }
+      ],
       objectives: {
         maxDeflectionDeg: 8,
-        description: "Align Tower T1 sheaves with the haul cable profile."
+        requireMarbleGoal: true,
+        description: "Calibrate Bridge B1 to 220 px width and 10.000 mm height, commit SAFE, and roll the marble to the Summit Goal."
       }
     },
     {

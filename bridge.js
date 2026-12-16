@@ -41,7 +41,7 @@
     // Span width adjustment (px)
     SPAN_MIN: 120,
     SPAN_MAX: 420,
-    SPAN_NUDGE_PX: 4.0,
+    SPAN_NUDGE_PX: 2.0,
     // Stiffness
     STIFFNESS_MIN: 0.2,
     STIFFNESS_MAX: 1.0,
@@ -72,10 +72,10 @@
       "LVL-01": [
         {
           targetWidthPx: 220,
-          targetDeckOffsetPx: 0,
+          targetDeckOffsetPx: 10,
           widthTolerancePx: 4,
-          offsetTolerancePx: 6,
-          label: "Valley Bridge · Width+Height"
+          offsetTolerancePx: 0.08,
+          label: "Valley Bridge · W:220px H:10.000mm"
         }
       ],
       "LVL-02": [
@@ -190,8 +190,12 @@
       const y2 = typeof src.y2 === "number" ? src.y2 : (src.groundY2 || 520) - 16;
       const centerY = (y1 + y2) * 0.5;
 
-      const deckOffset = prev && prev.levelCode === levelCode ? prev.deckOffset : 38;
-      const spanExtra = prev && prev.levelCode === levelCode ? prev.spanExtra : 0;
+      const deckOffset = prev && prev.levelCode === levelCode
+        ? prev.deckOffset
+        : (typeof src.initialDeckOffset === "number" ? src.initialDeckOffset : 38);
+      const spanExtra = prev && prev.levelCode === levelCode
+        ? prev.spanExtra
+        : (typeof src.initialSpanExtra === "number" ? src.initialSpanExtra : 0);
       const stiffness = prev && prev.levelCode === levelCode ? prev.stiffness : 0.65;
       const stability = prev && prev.levelCode === levelCode ? prev.stability : CFG.STABILITY_MAX;
 
@@ -204,7 +208,7 @@
         label: "Bridge"
       };
 
-      // A calibration node starts UNKNOWN until the micrometer reports
+      // A calibration node starts UNKNOWN until measured & committed
       const calibration = prev && prev.levelCode === levelCode && prev.calibration
         ? prev.calibration
         : {
@@ -218,6 +222,9 @@
             measuredOffsetPx: NaN,
             lastErrorMm: NaN,
             status: "UNKNOWN",
+            liveStatus: "UNKNOWN",
+            liveReady: false,
+            committed: false,
             accuracyPct: 0,
             calibrated: false
           };
@@ -404,8 +411,8 @@
       if (rightDist <= 18) return { type: "bridge-span-right", index: i, bridge: b };
       const cx = (cur.x1 + cur.x2) * 0.5;
       const cy = cur.y1 - 30;
-      if (Math.abs(x - cx) <= 62 && Math.abs(y - cy) <= 14) {
-        return { type: "bridge-deck", index: i, bridge: b };
+      if (Math.abs(x - cx) <= 66 && Math.abs(y - cy) <= 13) {
+        return { type: "bridge-node-chip", index: i, bridge: b };
       }
       if (x >= cur.x1 - 6 && x <= cur.x2 + 6) {
         const t = clamp((x - cur.x1) / Math.max(1, cur.x2 - cur.x1), 0, 1);
@@ -483,55 +490,73 @@
     const wTarget = c.targetWidthPx;
     const oTarget = c.targetDeckOffsetPx;
 
+    // Keep live measurements synchronized with physical bridge state
+    const widthNow = b.current && isFinite(b.current.widthPx) ? b.current.widthPx : c.measuredWidthPx;
+    const offsetNow = isFinite(b.deckOffset) ? b.deckOffset : c.measuredOffsetPx;
+    if (isFinite(widthNow)) c.measuredWidthPx = widthNow;
+    if (isFinite(offsetNow)) c.measuredOffsetPx = offsetNow;
+
     const wErr = isFinite(c.measuredWidthPx) ? Math.abs(c.measuredWidthPx - wTarget) : NaN;
     const oErr = isFinite(c.measuredOffsetPx) ? Math.abs(c.measuredOffsetPx - oTarget) : NaN;
 
-    // If nothing has been measured yet, keep UNKNOWN
     if (!isFinite(wErr) && !isFinite(oErr)) {
       c.status = "UNKNOWN";
+      c.liveStatus = "UNKNOWN";
+      c.liveReady = false;
+      c.committed = false;
       c.accuracyPct = 0;
       c.calibrated = false;
       return;
     }
 
-    // Compute accuracy as weighted by the tolerances (100% at exact match)
     const wScore = isFinite(wErr)
       ? clamp(100 - (wErr / Math.max(c.widthTolerancePx * 4, 1)) * 100, 0, 100)
       : 0;
     const oScore = isFinite(oErr)
-      ? clamp(100 - (oErr / Math.max(c.offsetTolerancePx * 4, 1)) * 100, 0, 100)
+      ? clamp(100 - (oErr / Math.max(c.offsetTolerancePx * 4, 0.05)) * 100, 0, 100)
       : 0;
     c.accuracyPct = Math.round((wScore + oScore) / 2);
 
     const wOk = !isFinite(wErr) || wErr <= c.widthTolerancePx;
     const oOk = !isFinite(oErr) || oErr <= c.offsetTolerancePx;
-    const wWarn = isFinite(wErr) && wErr <= c.widthTolerancePx * 2;
-    const oWarn = isFinite(oErr) && oErr <= c.offsetTolerancePx * 2;
+    const wWarn = isFinite(wErr) && wErr <= Math.max(c.widthTolerancePx * 2.5, c.widthTolerancePx + 4);
+    const oWarn = isFinite(oErr) && oErr <= Math.max(c.offsetTolerancePx * 6, 0.5);
 
+    c.liveReady = Boolean(isFinite(wErr) && isFinite(oErr) && wOk && oOk);
     if (wOk && oOk) {
+      c.liveStatus = "SAFE";
+    } else if (wWarn && oWarn) {
+      c.liveStatus = "WARN";
+    } else {
+      c.liveStatus = "UNSAFE";
+    }
+
+    if (c.committed && c.liveReady) {
       c.status = "SAFE";
       c.calibrated = true;
-    } else if (wWarn && oWarn) {
-      c.status = "WARN";
-      c.calibrated = false;
     } else {
-      c.status = "UNSAFE";
+      if (c.committed && !c.liveReady) {
+        c.committed = false;
+      }
+      c.status = c.liveReady ? "READY" : c.liveStatus;
       c.calibrated = false;
     }
   }
 
   /**
-   * Force-recalibrate a bridge node from the current deck/span (used when
-   * the player manually aligns via Phase 5 controls without micrometers).
-   * This is called by the "Commit Reading" action in the HUD.
+   * Commit current bridge measurement to the node. Only transitions to SAFE
+   * when both width and micrometer deck height are within tolerance.
    */
   function commitManualCalibration(bridgeIdOrIndex) {
     const b = findBridge(bridgeIdOrIndex);
     if (!b) return null;
-    reportCalibrationReading(b.id, {
-      measuredWidthPx: b.current.widthPx,
-      measuredOffsetPx: b.deckOffset
-    });
+    b.calibration.measuredWidthPx = b.current.widthPx;
+    b.calibration.measuredOffsetPx = b.deckOffset;
+    evaluateCalibrationNode(b);
+    if (b.calibration.liveReady) {
+      b.calibration.committed = true;
+      evaluateCalibrationNode(b);
+    }
     return b.calibration;
   }
 
@@ -543,6 +568,9 @@
     if (!b) return;
     b.calibration.measuredWidthPx = NaN;
     b.calibration.measuredOffsetPx = NaN;
+    b.calibration.committed = false;
+    b.calibration.liveReady = false;
+    b.calibration.liveStatus = "UNKNOWN";
     b.calibration.status = "UNKNOWN";
     b.calibration.accuracyPct = 0;
     b.calibration.calibrated = false;
@@ -653,6 +681,8 @@
     const activeDrag = interactionState && interactionState.activeDrag ? interactionState.activeDrag : null;
     const damperOn = Boolean(interactionState && interactionState.damperOn);
     const laserGuideOn = Boolean(interactionState && interactionState.laserGuideOn);
+    const tutorialHighlight = interactionState && interactionState.tutorialHighlight ? interactionState.tutorialHighlight : "";
+    const pulseWave = 0.5 + 0.5 * Math.sin((interactionState && typeof interactionState.elapsed === "number" ? interactionState.elapsed : 0) * 5.2);
 
     state.bridges.forEach((b) => {
       const cur = b.current;
@@ -661,21 +691,24 @@
       const midX = (x1 + x2) * 0.5;
       const midY = (y1 + y2) * 0.5 + sag;
 
-      const isDeckHovered = isGameplay && hoverTarget && hoverTarget.type === "bridge-deck" && hoverTarget.index === b.index;
+      const isDeckHovered = isGameplay && hoverTarget && (hoverTarget.type === "bridge-deck" || hoverTarget.type === "bridge-node-chip") && hoverTarget.index === b.index;
       const isLeftHovered = isGameplay && hoverTarget && hoverTarget.type === "bridge-span-left" && hoverTarget.index === b.index;
       const isRightHovered = isGameplay && hoverTarget && hoverTarget.type === "bridge-span-right" && hoverTarget.index === b.index;
-      const isDeckDragged = isGameplay && activeDrag && activeDrag.type === "bridge-deck" && activeDrag.index === b.index;
+      const isDeckDragged = isGameplay && activeDrag && (activeDrag.type === "bridge-deck" || activeDrag.type === "bridge-node-chip") && activeDrag.index === b.index;
       const isLeftDragged = isGameplay && activeDrag && activeDrag.type === "bridge-span-left" && activeDrag.index === b.index;
       const isRightDragged = isGameplay && activeDrag && activeDrag.type === "bridge-span-right" && activeDrag.index === b.index;
       const isHighlighted = isDeckHovered || isDeckDragged || isLeftHovered || isRightHovered || isLeftDragged || isRightDragged;
 
-      // Phase 7: node status drives the primary rail color
+      // Phase 7/9: node status drives the primary rail color
       let railColor = b.railColor;
       let glow = null;
       const nodeStatus = b.calibration ? b.calibration.status : "UNKNOWN";
       if (nodeStatus === "SAFE") {
         railColor = CFG.RAIL_COLOR_SAFE;
         glow = "rgba(16,185,129,0.35)";
+      } else if (nodeStatus === "READY") {
+        railColor = CFG.GUIDE_COLOR;
+        glow = "rgba(56,189,248,0.42)";
       } else if (nodeStatus === "WARN") {
         railColor = CFG.RAIL_COLOR_WARN;
         glow = "rgba(245,158,11,0.3)";
@@ -689,6 +722,8 @@
 
       if (isDeckHovered || isDeckDragged) {
         glow = isDeckDragged ? "rgba(251,191,36,0.52)" : "rgba(56,189,248,0.48)";
+      } else if (isGameplay && tutorialHighlight === "bridge-deck") {
+        glow = `rgba(56,189,248,${(0.28 + pulseWave * 0.32).toFixed(2)})`;
       }
 
       if (glow) {
@@ -730,39 +765,45 @@
         ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, railY); ctx.stroke();
       }
 
-      drawAnchor(ctx, x1, y1, railColor, isLeftHovered || isLeftDragged, isLeftDragged, damperOn);
-      drawAnchor(ctx, x2, y2, railColor, isRightHovered || isRightDragged, isRightDragged, damperOn);
+      const spanTutorialPulse = isGameplay && tutorialHighlight === "bridge-span";
+      drawAnchor(ctx, x1, y1, railColor, isLeftHovered || isLeftDragged || spanTutorialPulse, isLeftDragged, damperOn);
+      drawAnchor(ctx, x2, y2, railColor, isRightHovered || isRightDragged || spanTutorialPulse, isRightDragged, damperOn);
 
       if (isGameplay) {
         // Guide line to deck target
         const guideY = (b.anchorA.y + b.anchorB.y) * 0.5 - b.targetDeckOffset;
+        const halfTargetW = b.calibration ? b.calibration.targetWidthPx * 0.5 : (b.anchorB.x - b.anchorA.x) * 0.5;
+        const bCenterX = (b.anchorA.x + b.anchorB.x) * 0.5;
+        const tx1 = bCenterX - halfTargetW;
+        const tx2 = bCenterX + halfTargetW;
+
         ctx.save();
         ctx.strokeStyle = CFG.GUIDE_COLOR;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = tutorialHighlight === "bridge-deck" ? 2.2 : 1.5;
         ctx.setLineDash([6, 5]);
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = 0.88;
         ctx.beginPath();
-        ctx.moveTo(b.anchorA.x - 40, guideY);
-        ctx.lineTo(b.anchorB.x + 40, guideY);
+        ctx.moveTo(tx1 - 24, guideY);
+        ctx.lineTo(tx2 + 24, guideY);
         ctx.stroke();
         ctx.setLineDash([]);
 
+        const bandHalf = b.levelCode === "LVL-01" ? 6 : CFG.TOLERANCE_WARN;
         const bandColor =
           nodeStatus === "SAFE" ? "rgba(16,185,129,0.18)"
+            : nodeStatus === "READY" ? "rgba(56,189,248,0.18)"
             : nodeStatus === "WARN" ? "rgba(245,158,11,0.16)"
             : nodeStatus === "UNSAFE" ? "rgba(239,68,68,0.12)"
             : "rgba(148,163,184,0.10)";
         ctx.fillStyle = bandColor;
-        ctx.fillRect(b.anchorA.x - 40, guideY - CFG.TOLERANCE_WARN, (b.anchorB.x - b.anchorA.x) + 80, CFG.TOLERANCE_WARN * 2);
+        ctx.fillRect(tx1 - 24, guideY - bandHalf, (tx2 - tx1) + 48, bandHalf * 2);
 
-        // Phase 8: SW2 Laser Guide target width markers + live numeric callout
-        if (laserGuideOn && b.calibration) {
-          const halfTargetW = b.calibration.targetWidthPx * 0.5;
-          const bCenterX = (b.anchorA.x + b.anchorB.x) * 0.5;
-          const tx1 = bCenterX - halfTargetW;
-          const tx2 = bCenterX + halfTargetW;
-          ctx.strokeStyle = "rgba(56, 189, 248, 0.9)";
-          ctx.lineWidth = 1.5;
+        // Show target width brackets and numeric target guide in LVL-01 or when Laser Guide SW2 is active
+        if ((laserGuideOn || b.levelCode === "LVL-01") && b.calibration) {
+          ctx.strokeStyle = tutorialHighlight === "bridge-span"
+            ? `rgba(56, 189, 248, ${(0.65 + pulseWave * 0.35).toFixed(2)})`
+            : "rgba(56, 189, 248, 0.9)";
+          ctx.lineWidth = tutorialHighlight === "bridge-span" ? 2.2 : 1.5;
           ctx.setLineDash([3, 3]);
           ctx.beginPath();
           ctx.moveTo(tx1, guideY - 26); ctx.lineTo(tx1, guideY + 18);
@@ -772,11 +813,13 @@
 
           ctx.fillStyle = "rgba(10, 19, 31, 0.9)";
           const wDiff = Math.round(cur.widthPx - b.calibration.targetWidthPx);
-          const hDiff = (b.deckOffset - b.targetDeckOffset).toFixed(1);
-          const laserLabel = `W:${Math.round(cur.widthPx)}/${b.calibration.targetWidthPx} (${wDiff >= 0 ? "+" : ""}${wDiff}) · H:${hDiff >= 0 ? "+" : ""}${hDiff}`;
+          const hDiff = (b.deckOffset - b.targetDeckOffset).toFixed(b.levelCode === "LVL-01" ? 3 : 1);
+          const targetLabel = laserGuideOn
+            ? `W:${Math.round(cur.widthPx)}/${b.calibration.targetWidthPx} (${wDiff >= 0 ? "+" : ""}${wDiff}) · H:${b.deckOffset.toFixed(3)}/${b.targetDeckOffset.toFixed(3)} (${Number(hDiff) >= 0 ? "+" : ""}${hDiff})`
+            : `TARGET W: ${b.calibration.targetWidthPx} px · H: ${b.targetDeckOffset.toFixed(3)} mm`;
           ctx.font = "700 10px 'Consolas', monospace";
-          const lw = ctx.measureText(laserLabel).width + 12;
-          roundRectPath(ctx, midX - lw * 0.5, guideY + 12, lw, 16, 4);
+          const lw = ctx.measureText(targetLabel).width + 12;
+          roundRectPath(ctx, midX - lw * 0.5, guideY + 16, lw, 16, 4);
           ctx.fill();
           ctx.strokeStyle = "#38bdf8";
           ctx.lineWidth = 1;
@@ -784,27 +827,36 @@
           ctx.fillStyle = "#bae6fd";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(laserLabel, midX, guideY + 20);
+          ctx.fillText(targetLabel, midX, guideY + 24);
         }
         ctx.restore();
 
-        // Phase 7: calibration node chip above the bridge center
-        drawCalibrationNodeChip(ctx, b, isDeckHovered || isDeckDragged, b.index === state.selectedIndex);
+        // Phase 7/9: calibration node chip above the bridge center
+        const chipHovered = Boolean(isGameplay && hoverTarget && hoverTarget.type === "bridge-node-chip" && hoverTarget.index === b.index);
+        drawCalibrationNodeChip(
+          ctx,
+          b,
+          isDeckHovered || isDeckDragged || chipHovered,
+          b.index === state.selectedIndex,
+          tutorialHighlight === "commit",
+          pulseWave
+        );
 
         if (b.index === state.selectedIndex) {
           ctx.save();
-          ctx.strokeStyle = CFG.NODE_COLOR;
-          ctx.lineWidth = 2;
-          ctx.globalAlpha = 0.9;
-          ctx.beginPath(); ctx.arc(x1, y1 - 6, 11, 0, Math.PI * 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(x2, y2 - 6, 11, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = spanTutorialPulse ? "#38bdf8" : CFG.NODE_COLOR;
+          ctx.lineWidth = spanTutorialPulse ? 2.4 : 2;
+          ctx.globalAlpha = spanTutorialPulse ? 0.55 + pulseWave * 0.45 : 0.9;
+          const ringR = spanTutorialPulse ? 12 + pulseWave * 3 : 11;
+          ctx.beginPath(); ctx.arc(x1, y1 - 6, ringR, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(x2, y2 - 6, ringR, 0, Math.PI * 2); ctx.stroke();
           ctx.restore();
         }
       }
     });
   }
 
-  function drawCalibrationNodeChip(ctx, b, highlighted, isSelected) {
+  function drawCalibrationNodeChip(ctx, b, highlighted, isSelected, tutorialPulse, pulseWave) {
     const c = b.calibration;
     if (!c) return;
     const cx = (b.current.x1 + b.current.x2) * 0.5;
@@ -812,17 +864,22 @@
 
     let color = "#94a3b8";
     if (c.status === "SAFE") color = CFG.NODE_SAFE;
+    else if (c.status === "READY") color = CFG.GUIDE_COLOR;
     else if (c.status === "UNSAFE") color = CFG.NODE_UNSAFE;
     else if (c.status === "WARN") color = CFG.RAIL_COLOR_WARN;
 
     // Chip background
     ctx.save();
-    ctx.fillStyle = "rgba(15,30,48,0.88)";
-    const w = 132, h = 22;
+    ctx.fillStyle = "rgba(15,30,48,0.92)";
+    const label = c.status === "READY" ? `${c.id} · COMMIT [K]` : `${c.id} · ${c.status}`;
+    const w = c.status === "READY" ? 156 : 132;
+    const h = 22;
     roundRectPath(ctx, cx - w * 0.5, cy - h * 0.5, w, h, 6);
     ctx.fill();
-    ctx.strokeStyle = highlighted ? "#38bdf8" : isSelected ? "#c4b5fd" : color;
-    ctx.lineWidth = highlighted ? 2.2 : 1.5;
+    ctx.strokeStyle = tutorialPulse
+      ? `rgba(56,189,248,${(0.65 + (pulseWave || 0) * 0.35).toFixed(2)})`
+      : highlighted ? "#38bdf8" : isSelected ? "#c4b5fd" : color;
+    ctx.lineWidth = tutorialPulse || highlighted ? 2.4 : 1.5;
     ctx.stroke();
 
     // Accuracy bar inside
@@ -833,11 +890,10 @@
     ctx.globalAlpha = 1;
 
     // Text
-    ctx.fillStyle = "#e2e8f0";
+    ctx.fillStyle = c.status === "READY" ? "#bae6fd" : "#e2e8f0";
     ctx.font = "600 10.5px 'Segoe UI', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const label = `${c.id} · ${c.status}`;
     ctx.fillText(label, cx, cy);
     ctx.restore();
   }

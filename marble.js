@@ -15,13 +15,15 @@
     GRAVITY: 1800,
     ROLL_ACCEL: 760,
     MAX_SPEED: 420,
-    ROLL_FRICTION: 1.8,
-    AIR_DRAG: 0.18,
+    ROLL_FRICTION: 0.28,
+    AUTO_ROLL_FRICTION: 0.12,
+    AUTO_ROLL_MIN_CRUISE: 175,
     HOP_IMPULSE: 560,
     HOP_COOLDOWN: 0.22,
     BRAKE_DAMPING: 6.0,
     RESTITUTION: 0.18,
-    SURFACE_FRICTION: 0.86,
+    SURFACE_FRICTION: 0.992,
+    AIR_DRAG: 0.18,
     SUBSTEP: 1 / 240,
     MAX_SUBSTEPS: 8,
     MARBLE_RADIUS: 11,
@@ -45,11 +47,14 @@
     hopCooldown: 0, respawnTimer: 0, isDead: false,
     spawnX: 0, spawnY: 0,
     driveMode: false,
+    autoRoll: false,
+    capturedAtGoal: false,
+    goalTargetX: null,
     input: { left: false, right: false, hop: false, brake: false },
     inputSources: { left: {}, right: {}, hop: {}, brake: {} },
     getLevel: null, getColliders: null,
     getTerrainYAt: null, getBridgeYAt: null, getCatchNetYAt: null,
-    onLand: null, onFall: null, onHop: null, onCatchNetBounce: null,
+    onLand: null, onFall: null, onHop: null, onCatchNetBounce: null, onRespawn: null,
     initialized: false
   };
 
@@ -63,6 +68,7 @@
     state.onFall = host.onFall || null;
     state.onHop = host.onHop || null;
     state.onCatchNetBounce = host.onCatchNetBounce || null;
+    state.onRespawn = host.onRespawn || null;
     state.initialized = true;
     reset();
   }
@@ -92,6 +98,7 @@
     state.vx = 0; state.vy = 0; state.angle = 0; state.rollDir = 1;
     state.grounded = true; state.onSurfaceId = "terrain-surface"; state.surfaceKind = "terrain";
     state.hopCooldown = 0; state.respawnTimer = 0; state.isDead = false;
+    state.autoRoll = false; state.capturedAtGoal = false; state.goalTargetX = null;
     clearAllInputs();
   }
 
@@ -219,6 +226,7 @@
       const marbleBottom = state.y + r;
       const marbleTop = state.y - r;
       if (marbleBottom <= colTop + 2 || marbleTop >= colBottom) return;
+      if (tower.passableBase && marbleTop >= colBottom - (tower.archClearance || 48)) return;
       if (state.x + r > colLeft && state.x - r < colRight) {
         const goingRight = state.vx > 0 || state.x >= (colLeft + colRight) * 0.5;
         state.x = goingRight ? colRight + r + 0.5 : colLeft - r - 0.5;
@@ -233,12 +241,26 @@
 
   function checkFall() {
     if (state.isDead) return;
-    if (state.y - state.radius > PHYSICS.FALL_KILL_Y) triggerFall();
+    if (state.y - state.radius > PHYSICS.FALL_KILL_Y) {
+      triggerFall();
+      return;
+    }
+    const level = state.getLevel ? state.getLevel() : null;
+    if (level && Array.isArray(level.hazards)) {
+      for (let i = 0; i < level.hazards.length; i += 1) {
+        const hz = level.hazards[i];
+        if (state.x >= hz.x1 && state.x <= hz.x2 && state.y + state.radius >= hz.killY) {
+          triggerFall();
+          return;
+        }
+      }
+    }
   }
 
   function triggerFall() {
     if (state.isDead) return;
     state.isDead = true;
+    state.autoRoll = false;
     state.respawnTimer = 0.9;
     state.vx = 0; state.vy = 0;
     state.grounded = false; state.onSurfaceId = null; state.surfaceKind = null;
@@ -251,7 +273,10 @@
     if (state.hopCooldown > 0) state.hopCooldown = Math.max(0, state.hopCooldown - dt);
     if (state.isDead) {
       state.respawnTimer -= dt;
-      if (state.respawnTimer <= 0) reset();
+      if (state.respawnTimer <= 0) {
+        reset();
+        if (state.onRespawn) { try { state.onRespawn(); } catch (_e) {} }
+      }
       return;
     }
     const steps = Math.min(PHYSICS.MAX_SUBSTEPS, Math.max(1, Math.ceil(dt / PHYSICS.SUBSTEP)));
@@ -262,21 +287,68 @@
     }
   }
 
+  function sampleActiveSlopeAngle() {
+    if (!state.grounded) return 0;
+    if (state.surfaceKind === "terrain" && state.getTerrainYAt) {
+      const yL = state.getTerrainYAt(state.x - 2);
+      const yR = state.getTerrainYAt(state.x + 2);
+      return Math.atan2(yR - yL, 4);
+    }
+    if (state.surfaceKind === "bridge" && state.getBridgeYAt && state.getLevel) {
+      const level = state.getLevel();
+      const b = level && Array.isArray(level.bridges)
+        ? level.bridges.find((item) => item.id === state.onSurfaceId)
+        : null;
+      if (b) {
+        const lx = Math.max(b.x1, state.x - 2);
+        const rx = Math.min(b.x2, state.x + 2);
+        const dx = Math.max(0.5, rx - lx);
+        const yL = state.getBridgeYAt(b, lx);
+        const yR = state.getBridgeYAt(b, rx);
+        if (typeof yL === "number" && typeof yR === "number") {
+          return Math.atan2(yR - yL, dx);
+        }
+      }
+    }
+    return 0;
+  }
+
   function stepPhysics(h) {
     const prevX = state.x;
-    let ax = 0;
-    if (state.input.left) ax -= PHYSICS.ROLL_ACCEL;
-    if (state.input.right) ax += PHYSICS.ROLL_ACCEL;
-    state.vx += ax * h;
-
-    if (state.grounded) {
-      const surfaceRetention = Math.pow(PHYSICS.SURFACE_FRICTION, h * 60);
-      const decay = Math.exp(-PHYSICS.ROLL_FRICTION * h);
-      state.vx *= surfaceRetention * decay;
-      if (state.input.brake) state.vx *= Math.exp(-PHYSICS.BRAKE_DAMPING * h);
-      if (Math.abs(state.vx) < PHYSICS.SETTLE_SPEED && ax === 0 && !state.input.brake) state.vx = 0;
+    if (state.capturedAtGoal) {
+      state.autoRoll = false;
+      if (typeof state.goalTargetX === "number") {
+        const errX = state.goalTargetX - state.x;
+        state.vx += errX * 12 * h;
+      }
+      state.vx *= Math.exp(-8.5 * h);
+      if (Math.abs(state.vx) < 3) state.vx = 0;
     } else {
-      state.vx *= Math.exp(-PHYSICS.AIR_DRAG * h);
+      let ax = 0;
+      if (state.input.left) { ax -= PHYSICS.ROLL_ACCEL; state.autoRoll = false; }
+      if (state.input.right) ax += PHYSICS.ROLL_ACCEL;
+      if (state.input.brake) state.autoRoll = false;
+      state.vx += ax * h;
+
+      if (state.grounded) {
+        const slopeAngle = sampleActiveSlopeAngle();
+        state.vx += PHYSICS.GRAVITY * Math.sin(slopeAngle) * h;
+
+        const frictionRate = state.autoRoll ? PHYSICS.AUTO_ROLL_FRICTION : PHYSICS.ROLL_FRICTION;
+        const surfaceRetention = Math.pow(PHYSICS.SURFACE_FRICTION, h * 60);
+        const decay = Math.exp(-frictionRate * h);
+        state.vx *= surfaceRetention * decay;
+
+        if (state.autoRoll && !state.input.left && !state.input.brake && state.vx > 0 && state.vx < PHYSICS.AUTO_ROLL_MIN_CRUISE) {
+          state.vx += (PHYSICS.AUTO_ROLL_MIN_CRUISE - state.vx) * Math.min(1, 2.2 * h);
+        }
+        if (state.input.brake) state.vx *= Math.exp(-PHYSICS.BRAKE_DAMPING * h);
+        if (Math.abs(state.vx) < PHYSICS.SETTLE_SPEED && ax === 0 && !state.autoRoll && !state.input.brake && Math.abs(slopeAngle) < 0.02) {
+          state.vx = 0;
+        }
+      } else {
+        state.vx *= Math.exp(-PHYSICS.AIR_DRAG * h);
+      }
     }
     if (state.vx > PHYSICS.MAX_SPEED) state.vx = PHYSICS.MAX_SPEED;
     if (state.vx < -PHYSICS.MAX_SPEED) state.vx = -PHYSICS.MAX_SPEED;
@@ -310,7 +382,16 @@
 
   function releaseLaunch() {
     if (state.isDead) reset();
-    state.vx = Math.max(state.vx, 165);
+    state.capturedAtGoal = false;
+    state.goalTargetX = null;
+    state.autoRoll = true;
+    state.vx = Math.max(state.vx, 210);
+  }
+
+  function captureAtGoal(targetX) {
+    state.capturedAtGoal = true;
+    state.autoRoll = false;
+    state.goalTargetX = typeof targetX === "number" ? targetX : state.x;
   }
 
   function hopOnce() {
@@ -386,9 +467,9 @@
     if (state.isDead) ctx.restore();
   }
 
-  // ✅ Phase 4 export — marble only
+  // ✅ Phase 4 + 9 export — marble physics
   globalScope.RollingMarble = {
-    attach, reset, update, render, hopOnce, releaseLaunch,
+    attach, reset, update, render, hopOnce, releaseLaunch, captureAtGoal,
     setInput, clearAllInputs, setDriveMode, isDriveMode, getSnapshot,
     getState() { return state; }
   };

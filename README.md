@@ -1,6 +1,6 @@
-# Cable-Sheave Calibration Challenge (Phase 8: Keyboard & Mouse Interaction)
+# Cable-Sheave Calibration Challenge (Phase 9: Level 1 – Beginner Calibration)
 
-A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude mountain tramways. Preserves Phases 1–7 (5 alpine biomes, offscreen parallax caching, rolling marble physics, adjustable bridges, micrometer thimble precision, and bridge calibration nodes) while adding full Phase 8 keyboard and mouse interaction, interactive world switches, interaction highlighting, conflict-free controls, and `R` level restart.
+A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude mountain tramways. Phase 9 delivers the complete, playable **Level 1 – Beginner Calibration (`LVL-01`: Alpine Valley Crossing)** featuring a calm mountain tramway basin, one precision micrometer mechanism, one adjustable narrow bridge spanning a glacial gorge, a rolling steel marble with slope physics, live target calibration measurements, an interactive auto-advancing 5-step beginner tutorial, and a Summit Goal destination with full level completion & progression to Levels 2–5.
 
 ## Folder Structure
 
@@ -30,12 +30,11 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 3. Open `index.html` and click **Go Live** in the bottom-right status bar (or right-click `index.html` and choose **Open with Live Server**).
 4. Alternatively, right-click `index.html` and open it directly in Chrome, Edge, or Firefox — no build tools or local dependencies are required.
 
-## Phase 3 Environment Highlights
+## Phase 9 Level 1 Highlights
 
-- **5 Distinct Level Environments**: Morning Glacial Basin (`LVL-01`), Golden Pine Ridges (`LVL-02`), Alpenglow Granite Pass (`LVL-03`), Misty Deep Canyon (`LVL-04`), and High-Altitude Storm Gale (`LVL-05`).
-- **Multi-Layer Parallax Depth & Offscreen Caching**: Distant sunlit peaks, mid-far ridges, drifting clouds, conifer ridges, atmospheric mist, and foreground terrain are cached into offscreen HiDPI layer buffers for smooth 60 FPS rendering.
-- **Suspended Platforms & Narrow Bridges**: Grounded alpine suspension bridges and wind-swaying observation/maintenance platforms integrated across all five sectors.
-- **Collision Compatibility**: Terrain polylines, terminal stations, towers, movable sheave saddles, suspended platforms, narrow bridges, boulders, beacons, cables, and the tram cabin all expose synchronized bounding boxes and geometry query helpers (`CableSheaveApp.collision`). Toggle visual collider bounds anytime with **`C`** or in **Settings**.
+- **Calm Mountain Tramway Environment (`LVL-01`)**: Morning Glacial Basin sky, snow-capped parallax peaks, pine clusters, mountain chalet, flowing glacial gorge stream, Base & Summit stations, passable central pylon `T1`, haul cable, and tram cabin.
+- **Target Calibration Readout & Beginner Tutorial**: Top-center Target Measurement strip and interactive 5-step **Beginner Guide** (`Guide` toggle in top HUD) walk the player through widening Bridge `B1` (`220 px`), lowering the deck (`10.000 mm`), fine-tuning on the Micrometer (`±0.080 mm`), committing `B1-NODE` to `SAFE`, and launching the rolling marble.
+- **Complete Playable End-to-End Flow**: Calibrating and committing `B1-NODE` unlocks the Release Gate (`G` / Gate click), sending the marble rolling down the approach ramp, across the calibrated bridge, through Pylon `T1`'s portal arch, and into the **Summit Goal** receiving bay to complete Level 1 and unlock Level 2.
 
 ## Controls (Phases 1–8)
 
@@ -49,8 +48,8 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 ### Keyboard Controls (Conflict-Free)
 - **`W` / `S` or `Up` / `Down`**: Adjust selected tower sheave saddle (or Hop/Brake marble when Drive Mode is ON).
 - **`A` / `D` or `Left` / `Right`**: Cycle support towers (or Roll marble Left/Right when Drive Mode is ON).
-- **`Shift` + `A` / `D` (or `Left` / `Right`)**: Micrometer coarse adjustment (±10 µm).
-- **`Shift` + `W` / `S` (or `Up` / `Down`)**: Micrometer fine adjustment (±1 µm).
+- **`Shift` + `A` / `D` (or `Left` / `Right`)**: Micrometer coarse adjustment (±50 µm).
+- **`Shift` + `W` / `S` (or `Up` / `Down`)**: Micrometer fine adjustment (±5 µm).
 - **`Z`**: Reset micrometer to zero (`0.000 mm`).
 - **`[` / `]`**: Cycle between bridges (`B1`–`B2`).
 - **`-` / `=`**: Lower / raise selected bridge deck height.

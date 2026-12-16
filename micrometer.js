@@ -19,20 +19,20 @@
     MM_PER_REV: 0.5,
     TICKS_PER_REV: 50,
     MICRONS_PER_MM: 1000,
-    COARSE_STEP_MM: 0.01,
-    FINE_STEP_MM: 0.001,
+    COARSE_STEP_MM: 0.05,
+    FINE_STEP_MM: 0.005,
     COARSE_KEY_HZ: 22,
     FINE_KEY_HZ: 18,
     DRAG_MM_PER_PX: 0.002,
-    DRAG_COARSE_MM_PER_PX: 0.025,
-    WHEEL_COARSE_MM: 0.05,
-    WHEEL_FINE_MM: 0.001,
+    DRAG_COARSE_MM_PER_PX: 0.05,
+    WHEEL_COARSE_MM: 0.1,
+    WHEEL_FINE_MM: 0.005,
     COLOR_OK: "#10b981",
     COLOR_WARN: "#f59e0b",
     COLOR_BAD: "#ef4444",
     COLOR_NEUTRAL: "#38bdf8",
-    TOL_OK_MM: 0.003,
-    TOL_WARN_MM: 0.015
+    TOL_OK_MM: 0.08,
+    TOL_WARN_MM: 0.50
   });
 
   const state = {
@@ -49,6 +49,7 @@
     hovered: false,
     keyActive: false,
     focused: false,
+    tutorialHighlight: false,
     coarseKeyAccum: 0,
     fineKeyAccum: 0,
     status: "OK",
@@ -482,11 +483,11 @@
     if (state.pulseTime > 0) ctx.globalAlpha = 0.4 + 0.6 * Math.sin((1 - state.pulseTime / 0.35) * Math.PI);
     ctx.beginPath(); ctx.arc(0, 0, thimbleR + 5, 0, Math.PI * 2); ctx.stroke();
 
-    // Phase 8 interaction highlight ring when hovering, dragging, or operating via keyboard
-    if (state.dragging || state.hovered || state.keyActive || state.focused) {
-      ctx.globalAlpha = state.dragging ? 0.95 : 0.72;
+    // Phase 8/9 interaction highlight ring when hovering, dragging, or operating via keyboard / tutorial
+    if (state.dragging || state.hovered || state.keyActive || state.focused || state.tutorialHighlight) {
+      ctx.globalAlpha = state.dragging ? 0.95 : state.tutorialHighlight ? 0.88 : 0.72;
       ctx.strokeStyle = state.dragging ? "#fbbf24" : "#38bdf8";
-      ctx.lineWidth = state.dragging ? 2.6 : 1.8;
+      ctx.lineWidth = state.dragging || state.tutorialHighlight ? 2.6 : 1.8;
       ctx.setLineDash(state.dragging ? [] : [4, 3]);
       ctx.beginPath();
       ctx.arc(0, 0, thimbleR + 9, 0, Math.PI * 2);
@@ -517,7 +518,17 @@
       ctx.fillStyle = state.dragging ? "#fde68a" : "#7dd3fc";
       ctx.font = "700 9px 'Consolas', monospace";
       ctx.textAlign = "left";
-      ctx.fillText(state.dragging ? "DRAGGING ↔" : "DRAG ↔ · WHEEL", 8, H - 8);
+      ctx.fillText(state.dragging ? "DRAGGING ↔" : "DRAG ↔ · WHEEL", 8, 10);
+    } else if (state.tutorialHighlight) {
+      ctx.fillStyle = state.status === "OK" ? "#6ee7b7" : "#7dd3fc";
+      ctx.font = "700 9px 'Consolas', monospace";
+      ctx.textAlign = "left";
+      const cue = state.status === "OK"
+        ? "MATCHED ✓"
+        : errMM > 0
+        ? "◀ DIAL DOWN"
+        : "DIAL UP ▶";
+      ctx.fillText(cue, 8, 10);
     }
     ctx.restore();
   }
@@ -556,6 +567,7 @@
   function getStatus() { return state.status; }
   function getReadingMicrons() { return Math.round(state.bridgeOffsetMM * CFG.MICRONS_PER_MM); }
   function getErrorMicrons() { return Math.round((state.bridgeOffsetMM - state.targetMM) * CFG.MICRONS_PER_MM); }
+  function setTutorialHighlight(enabled) { state.tutorialHighlight = Boolean(enabled); }
   function isDragging() { return state.dragging; }
   function isHovered() { return state.hovered; }
   function isActive() { return state.dragging || state.hovered || state.keyActive; }
@@ -565,7 +577,7 @@
     attach, bindCanvas, resizeCanvas, cancelDrag, update, draw,
     coarseIncrease, coarseDecrease,
     fineIncrease, fineDecrease,
-    resetToZero, setReadingMM, setBridgeIndex,
+    resetToZero, setReadingMM, setBridgeIndex, setTutorialHighlight,
     getReadingMM, getBridgeOffsetMM, getTargetMM, getStatus,
     getReadingMicrons, getErrorMicrons,
     isDragging, isHovered, isActive, getCFG

@@ -109,6 +109,9 @@
     (level.sceneryProps || []).forEach((p) => {
       if (p.collidable || p.kind === "chalet") blocked.push({ x: p.x, pad: 30 });
     });
+    if (level.destination) {
+      blocked.push({ x: level.destination.x, pad: 64 });
+    }
     return blocked;
   }
 
@@ -352,7 +355,9 @@
     const hoverTarget = interactionState && interactionState.hoverTarget ? interactionState.hoverTarget : null;
     const activeDrag = interactionState && interactionState.activeDrag ? interactionState.activeDrag : null;
     const canRelease = Boolean(interactionState && interactionState.canRelease);
+    const calibrationReady = Boolean(interactionState && interactionState.calibrationReady);
     const marbleReleased = Boolean(interactionState && interactionState.marbleReleased);
+    const tutorialMarble = Boolean(interactionState && interactionState.tutorialHighlight === "marble");
 
     // 1. Render Catch Net if SW3 is ON
     if (isGameplay && isCatchNetOn() && state.getLevel) {
@@ -365,7 +370,7 @@
     // 2. Render physical Marble Release Gate near Base Station
     if (isGameplay) {
       const gateHovered = Boolean(hoverTarget && hoverTarget.type === "release-gate");
-      renderReleaseGate(ctx, gateHovered, canRelease, marbleReleased);
+      renderReleaseGate(ctx, gateHovered, canRelease, calibrationReady, marbleReleased, tutorialMarble);
     }
 
     // 3. Render interactive switches (SW1..SW3)
@@ -411,7 +416,7 @@
     });
   }
 
-  function renderReleaseGate(ctx, hovered, canRelease, marbleReleased) {
+  function renderReleaseGate(ctx, hovered, canRelease, calibrationReady, marbleReleased, tutorialPulse) {
     const gx = state.releaseGate.x;
     const gy = state.releaseGate.y;
     const open = state.releaseGate.openAnim;
@@ -423,6 +428,8 @@
       ? "#ef4444"
       : canRelease
       ? "#10b981"
+      : calibrationReady
+      ? "#38bdf8"
       : "#f59e0b";
 
     ctx.save();
@@ -458,18 +465,24 @@
     ctx.fill();
 
     // Hover / readiness ring
-    if (hovered || canRelease || pulse > 0) {
+    if (hovered || canRelease || pulse > 0 || (tutorialPulse && !marbleReleased)) {
       ctx.strokeStyle = hovered ? "#38bdf8" : statusColor;
-      ctx.lineWidth = hovered ? 2.4 : 1.5;
-      ctx.globalAlpha = hovered ? 0.95 : 0.6;
+      ctx.lineWidth = hovered || (tutorialPulse && !marbleReleased) ? 2.4 : 1.5;
+      ctx.globalAlpha = hovered ? 0.95 : 0.72;
       ctx.beginPath();
-      ctx.arc(gx, gy - 24, hovered ? 28 : 23, 0, Math.PI * 2);
+      ctx.arc(gx, gy - 24, hovered ? 28 : 24, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
     // Compact label chip
-    const tag = marbleReleased ? "GATE OPEN" : canRelease ? "RELEASE [G]" : "GATE LOCKED";
+    const tag = marbleReleased
+      ? "GATE OPEN"
+      : canRelease
+      ? "RELEASE [G]"
+      : calibrationReady
+      ? "COMMIT [K]"
+      : "GATE LOCKED";
     ctx.font = "700 9.5px 'Consolas', monospace";
     const w = ctx.measureText(tag).width + 12;
     ctx.fillStyle = "rgba(10, 19, 31, 0.88)";

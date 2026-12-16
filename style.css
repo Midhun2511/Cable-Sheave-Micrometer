@@ -1497,6 +1497,10 @@ kbd {
   animation: toastEnter 0.2s ease both;
 }
 
+.bottom-gameplay-bar:not(.is-hidden) ~ .toast-banner {
+  bottom: 142px;
+}
+
 .toast-banner.is-warning {
   border-color: rgba(248, 113, 113, 0.78);
   color: #fecaca;
@@ -2032,5 +2036,259 @@ body.reduced-motion *::before {
   }
   .quick-controls-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* === PHASE 9: Target Calibration Readout & Beginner Tutorial Panel === */
+.target-calibration-hud {
+  position: absolute;
+  top: 8.2%;
+  left: 21.4%;
+  width: 44.5%;
+  z-index: 7;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(var(--u) * 0.45);
+  padding: calc(var(--u) * 0.42) calc(var(--u) * 0.6);
+  background: rgba(10, 19, 31, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  border-radius: 9px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.target-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: calc(var(--u) * 0.25) calc(var(--u) * 0.45);
+  border-radius: 6px;
+  background: rgba(15, 29, 46, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  min-width: 0;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.target-metric.is-met {
+  border-color: rgba(16, 185, 129, 0.75);
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.target-metric.is-ready {
+  border-color: rgba(56, 189, 248, 0.8);
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.target-metric.is-warn {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.target-metric__label {
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: clamp(7.5px, 0.68vw, 9.5px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.target-metric__value {
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: clamp(8.5px, 0.8vw, 11px);
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.target-metric.is-met .target-metric__value {
+  color: #6ee7b7;
+}
+
+.target-metric.is-ready .target-metric__value {
+  color: #7dd3fc;
+}
+
+.target-metric.is-warn .target-metric__value {
+  color: #fde68a;
+}
+
+.tutorial-panel {
+  position: absolute;
+  top: 8.2%;
+  right: 1.1%;
+  width: 31.8%;
+  z-index: 7;
+  background: rgba(10, 19, 31, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.52);
+  border-radius: 10px;
+  padding: calc(var(--u) * 0.68) calc(var(--u) * 0.85);
+  color: #e2e8f0;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.38);
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.tutorial-panel.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px);
+}
+
+.tutorial-panel.is-fresh {
+  animation: tutorialPop 240ms ease;
+}
+
+@keyframes tutorialPop {
+  0% { transform: translateY(-4px) scale(0.985); opacity: 0.72; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.tutorial-panel__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tutorial-panel__badge {
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: clamp(8px, 0.72vw, 10px);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.tutorial-panel__step {
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: clamp(8.5px, 0.78vw, 10.5px);
+  color: #94a3b8;
+  margin-left: auto;
+}
+
+.tutorial-panel__close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 3px;
+}
+
+.tutorial-panel__close:hover {
+  color: #f8fafc;
+}
+
+.tutorial-panel__dots {
+  display: flex;
+  gap: 4px;
+}
+
+.tutorial-dot {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.25);
+  transition: background-color 180ms ease;
+}
+
+.tutorial-dot.is-done {
+  background: rgba(16, 185, 129, 0.85);
+}
+
+.tutorial-dot.is-active {
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+}
+
+.tutorial-panel__title {
+  font-size: clamp(10.5px, 0.96vw, 13px);
+  font-weight: 700;
+  color: #bae6fd;
+  line-height: 1.25;
+}
+
+.tutorial-panel__text {
+  font-size: clamp(9.5px, 0.85vw, 11.5px);
+  line-height: 1.38;
+  color: #cbd5e1;
+}
+
+.tutorial-panel__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.tutorial-panel__status {
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: clamp(8px, 0.7vw, 9.5px);
+  color: #7dd3fc;
+  opacity: 0.9;
+}
+
+.tutorial-panel__btns {
+  display: flex;
+  gap: 4px;
+}
+
+.tutorial-panel__btn {
+  appearance: none;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: clamp(8.5px, 0.76vw, 10.5px);
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.tutorial-panel__btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.32);
+}
+
+.tutorial-panel__btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.dock-status.is-ready {
+  color: #7dd3fc;
+}
+
+.is-tutorial-focus {
+  border-color: rgba(56, 189, 248, 0.95) !important;
+  box-shadow:
+    0 0 0 2px rgba(56, 189, 248, 0.55),
+    0 0 18px rgba(56, 189, 248, 0.45) !important;
+  animation: tutorialFocusPulse 1.35s ease-in-out infinite;
+}
+
+@keyframes tutorialFocusPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.45), 0 0 10px rgba(56, 189, 248, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 2.5px rgba(56, 189, 248, 0.95), 0 0 22px rgba(56, 189, 248, 0.55);
   }
 }

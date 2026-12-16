@@ -91,7 +91,7 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 8</span>
+            <span class="phase-badge">PHASE 9</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
@@ -111,11 +111,51 @@
               <button type="button" id="btn-pause" class="hud-btn" title="Pause / Open Pause Menu (P or Space)">Pause</button>
               <button type="button" id="btn-reset" class="hud-btn" title="Restart Level (R)">Restart (R)</button>
               <button type="button" id="btn-hud" class="hud-btn is-toggled" title="Toggle Telemetry (H)">HUD</button>
+              <button type="button" id="btn-tutorial-toggle" class="hud-btn is-toggled" title="Toggle Beginner Tutorial Guide" hidden>Guide</button>
               <button type="button" id="btn-controls-help" class="hud-btn" title="Keyboard &amp; Mouse Quick Guide (? or F1)">Keys (?)</button>
               <button type="button" id="btn-menu" class="hud-btn hud-btn--accent" title="Open Pause Menu (Esc)">Menu</button>
             </div>
           </nav>
         </header>
+
+        <!-- Phase 9: Target Calibration Measurement Readout -->
+        <aside id="target-calibration-hud" class="target-calibration-hud is-hidden" aria-label="Target Calibration Measurements">
+          <div class="target-metric" id="target-metric-width">
+            <span class="target-metric__label">TARGET WIDTH</span>
+            <strong class="target-metric__value" id="target-width-readout">196 / 220 px</strong>
+          </div>
+          <div class="target-metric" id="target-metric-height">
+            <span class="target-metric__label">TARGET MICROMETER</span>
+            <strong class="target-metric__value" id="target-height-readout">16.350 / 10.000 mm</strong>
+          </div>
+          <div class="target-metric" id="target-metric-node">
+            <span class="target-metric__label">BRIDGE NODE</span>
+            <strong class="target-metric__value" id="target-node-readout">UNSAFE</strong>
+          </div>
+          <div class="target-metric" id="target-metric-goal">
+            <span class="target-metric__label">MARBLE GOAL</span>
+            <strong class="target-metric__value" id="target-goal-readout">AT GATE</strong>
+          </div>
+        </aside>
+
+        <!-- Phase 9: Guided Tutorial Panel (Level 1) -->
+        <aside id="tutorial-panel" class="tutorial-panel is-hidden" aria-label="Calibration Tutorial Guide">
+          <div class="tutorial-panel__header">
+            <span class="tutorial-panel__badge">BEGINNER GUIDE</span>
+            <span id="tutorial-step-counter" class="tutorial-panel__step">Step 1 / 5</span>
+            <button type="button" id="tutorial-btn-close" class="tutorial-panel__close" title="Hide Tutorial Guide">&times;</button>
+          </div>
+          <div id="tutorial-dots" class="tutorial-panel__dots" aria-hidden="true"></div>
+          <h3 id="tutorial-title" class="tutorial-panel__title">Widen the Narrow Bridge</h3>
+          <p id="tutorial-text" class="tutorial-panel__text">Adjust Bridge B1 to match the target calibration.</p>
+          <div class="tutorial-panel__actions">
+            <span id="tutorial-status-chip" class="tutorial-panel__status">Auto-advances on step completion</span>
+            <div class="tutorial-panel__btns">
+              <button type="button" id="tutorial-btn-prev" class="tutorial-panel__btn">&#9664; Prev</button>
+              <button type="button" id="tutorial-btn-next" class="tutorial-panel__btn">Next &#9654;</button>
+            </div>
+          </div>
+        </aside>
 
         <div id="bottom-gameplay-bar" class="bottom-gameplay-bar is-hidden">
           <!-- Tower calibration dock -->
@@ -247,10 +287,10 @@
                 </div>
               </div>
               <div class="dock-nudge-controls" role="group" aria-label="Micrometer Thimble Controls">
-                <button type="button" id="btn-micrometer-coarse-down" class="dock-mini-btn" title="Coarse decrease (Shift+A / Shift+Left)">&#9664;&#9664;</button>
-                <button type="button" id="btn-micrometer-fine-down" class="dock-mini-btn" title="Fine decrease (Shift+S / Shift+Down)">&#9664;</button>
-                <button type="button" id="btn-micrometer-fine-up" class="dock-mini-btn" title="Fine increase (Shift+W / Shift+Up)">&#9654;</button>
-                <button type="button" id="btn-micrometer-coarse-up" class="dock-mini-btn" title="Coarse increase (Shift+D / Shift+Right)">&#9654;&#9654;</button>
+                <button type="button" id="btn-micrometer-coarse-down" class="dock-mini-btn" title="Coarse decrease -50 µm (Shift+A / Shift+Left)">&#9664;&#9664;</button>
+                <button type="button" id="btn-micrometer-fine-down" class="dock-mini-btn" title="Fine decrease -5 µm (Shift+S / Shift+Down)">&#9664;</button>
+                <button type="button" id="btn-micrometer-fine-up" class="dock-mini-btn" title="Fine increase +5 µm (Shift+W / Shift+Up)">&#9654;</button>
+                <button type="button" id="btn-micrometer-coarse-up" class="dock-mini-btn" title="Coarse increase +50 µm (Shift+D / Shift+Right)">&#9654;&#9654;</button>
               </div>
             </div>
 
@@ -269,10 +309,10 @@
           </aside>
         </div>
 
-        <!-- Phase 8: In-game Quick Keyboard & Mouse Guide Modal -->
+        <!-- Phase 9: In-game Quick Keyboard & Mouse Guide Modal -->
         <section id="controls-quick-modal" class="screen-overlay screen-modal" aria-label="Keyboard and Mouse Quick Guide" hidden>
           <div class="modal-card modal-card--wide glass-panel">
-            <div class="modal-badge">PHASE 8 &middot; CONTROLS CHEATSHEET</div>
+            <div class="modal-badge">PHASE 9 &middot; CONTROLS CHEATSHEET</div>
             <h2 class="modal-title">Keyboard &amp; Mouse Controls</h2>
             <div class="quick-controls-grid">
               <div class="quick-group">
@@ -282,6 +322,7 @@
                   <li><kbd>Drag Deck</kbd> <span>Adjust Bridge height (&updownarrow;)</span></li>
                   <li><kbd>Drag Anchors</kbd> <span>Widen / narrow Bridge span (&harr;)</span></li>
                   <li><kbd>Drag / Wheel</kbd> <span>Operate Micrometer (&harr;, Shift fine)</span></li>
+                  <li><kbd>Click Chip</kbd> <span>Commit calibration node (SAFE)</span></li>
                   <li><kbd>Click / Drag</kbd> <span>Flip Switches (SW1–SW3) &amp; Gate</span></li>
                 </ul>
               </div>
@@ -289,7 +330,7 @@
                 <h4>Keyboard Shortcuts</h4>
                 <ul class="keybind-list">
                   <li><kbd>W A S D</kbd> / <kbd>Arrows</kbd> <span>Towers (or Marble if Drive ON)</span></li>
-                  <li><kbd>Shift</kbd>+<kbd>WASD</kbd> <span>Micrometer coarse / fine</span></li>
+                  <li><kbd>Shift</kbd>+<kbd>WASD</kbd> <span>Micrometer (±50 µm / ±5 µm)</span></li>
                   <li><kbd>[</kbd> / <kbd>]</kbd> &amp; <kbd>-</kbd> / <kbd>=</kbd> <span>Bridge select &amp; deck height</span></li>
                   <li><kbd>Q</kbd> / <kbd>E</kbd> &amp; <kbd>T</kbd> / <kbd>Y</kbd> <span>Bridge span &amp; stiffness</span></li>
                   <li><kbd>X</kbd> / <kbd>F</kbd> <span>Cycle / toggle Switch</span></li>
@@ -455,8 +496,8 @@
                 <p>The cable-sheave micrometer provides sub-millimeter deck positioning. Drag the dial, scroll mouse wheel, or use Shift keys.</p>
                 <ul class="keybind-list">
                   <li><kbd>Mouse Drag</kbd> / <kbd>Wheel</kbd> <span>Rotate micrometer thimble (Shift = fine)</span></li>
-                  <li><kbd>Shift</kbd>+<kbd>A</kbd> / <kbd>D</kbd> <span>Coarse adjustment (±10 µm)</span></li>
-                  <li><kbd>Shift</kbd>+<kbd>W</kbd> / <kbd>S</kbd> <span>Fine adjustment (±1 µm)</span></li>
+                  <li><kbd>Shift</kbd>+<kbd>A</kbd> / <kbd>D</kbd> <span>Coarse adjustment (±50 µm)</span></li>
+                  <li><kbd>Shift</kbd>+<kbd>W</kbd> / <kbd>S</kbd> <span>Fine adjustment (±5 µm)</span></li>
                   <li><kbd>Z</kbd> <span>Reset micrometer to zero</span></li>
                 </ul>
                 <div class="legend-pills">
