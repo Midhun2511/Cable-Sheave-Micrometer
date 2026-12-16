@@ -96,18 +96,18 @@
       ],
       "LVL-03": [
         {
-          targetWidthPx: 260,
-          targetDeckOffsetPx: 0,
-          widthTolerancePx: 3,
-          offsetTolerancePx: 5,
-          label: "Granite Gap · Width+Height"
+          targetWidthPx: 224,
+          targetDeckOffsetPx: 10.5,
+          widthTolerancePx: 5,
+          offsetTolerancePx: 0.12,
+          label: "West Wind Span · W:224px H:10.500mm"
         },
         {
-          targetWidthPx: 180,
-          targetDeckOffsetPx: 12,
-          widthTolerancePx: 3,
-          offsetTolerancePx: 5,
-          label: "Granite Gap East · Width+Height"
+          targetWidthPx: 230,
+          targetDeckOffsetPx: 12.0,
+          widthTolerancePx: 5,
+          offsetTolerancePx: 0.12,
+          label: "East Wind Span · W:230px H:12.000mm"
         }
       ],
       "LVL-04": [
@@ -132,7 +132,7 @@
     LEVEL_DEFAULT_SPAN: {
       "LVL-01": 220,
       "LVL-02": 240,
-      "LVL-03": 260,
+      "LVL-03": 224,
       "LVL-04": 280,
       "LVL-05": 300
     }
@@ -148,7 +148,8 @@
     initialized: false,
     getLevel: null,
     getBridgeYAt: null,
-    getTerrainYAt: null
+    getTerrainYAt: null,
+    getWindMotion: null
   };
 
   // ---------------------------------------------------------------------------
@@ -164,6 +165,7 @@
     state.getLevel = host && host.getLevel ? host.getLevel : null;
     state.getBridgeYAt = host && host.getBridgeYAt ? host.getBridgeYAt : null;
     state.getTerrainYAt = host && host.getTerrainYAt ? host.getTerrainYAt : null;
+    state.getWindMotion = host && host.getWindMotion ? host.getWindMotion : null;
     state.initialized = true;
     rebuild();
   }
@@ -203,7 +205,9 @@
       const spanExtra = prev && prev.levelCode === levelCode
         ? prev.spanExtra
         : (typeof src.initialSpanExtra === "number" ? src.initialSpanExtra : 0);
-      const stiffness = prev && prev.levelCode === levelCode ? prev.stiffness : 0.65;
+      const stiffness = prev && prev.levelCode === levelCode
+        ? prev.stiffness
+        : (typeof src.initialStiffness === "number" ? src.initialStiffness : (levelCode === "LVL-03" ? 0.45 : 0.65));
       const stability = prev && prev.levelCode === levelCode ? prev.stability : CFG.STABILITY_MAX;
 
       // Phase 7: pick this bridge's calibration target (fallback to defaults)
@@ -246,6 +250,11 @@
         baseCenterY: centerY,
         baseSag: src.sag || 0,
         deckOffset,
+        effectiveDeckOffset: deckOffset,
+        windSwayX: 0,
+        windSwayY: 0,
+        windLoadMm: 0,
+        swayPhase: src.swayPhase || idx * 1.1,
         spanExtra,
         stiffness,
         stability,
@@ -284,9 +293,15 @@
   // 6. Geometry
   // ---------------------------------------------------------------------------
   function recomputeGeometry() {
-    state.bridges.forEach((b) => {
+    state.bridges.forEach((b, idx) => {
+      const motion = state.getWindMotion ? state.getWindMotion(b, idx) : null;
+      b.windSwayX = motion && typeof motion.swayX === "number" ? motion.swayX : 0;
+      b.windSwayY = motion && typeof motion.swayY === "number" ? motion.swayY : 0;
+      b.windLoadMm = motion && typeof motion.windLoadMm === "number" ? motion.windLoadMm : 0;
+      b.effectiveDeckOffset = b.deckOffset + b.windLoadMm;
+
       const halfSpan = (b.anchorB.x - b.anchorA.x) * 0.5;
-      const centerX = (b.anchorA.x + b.anchorB.x) * 0.5;
+      const centerX = (b.anchorA.x + b.anchorB.x) * 0.5 + b.windSwayX;
       const centerY = (b.anchorA.y + b.anchorB.y) * 0.5;
 
       const x1 = centerX - halfSpan - b.spanExtra;
@@ -304,13 +319,13 @@
       b.current.deckY = deckY;
       b.current.widthPx = x2 - x1;
 
-      const err = Math.abs(b.deckOffset - b.targetDeckOffset);
+      const err = Math.abs(b.effectiveDeckOffset - b.targetDeckOffset);
       b.errorPx = err;
       if (err <= CFG.TOLERANCE_SAFE) b.state = "SAFE";
       else if (err <= CFG.TOLERANCE_WARN) b.state = "WARN";
       else b.state = "UNSAFE";
 
-      // Phase 7: also re-evaluate calibration status from latest measurements
+      // Phase 7 + 11: re-evaluate calibration status from latest wind-aware measurements
       evaluateCalibrationNode(b);
     });
   }
@@ -327,7 +342,10 @@
       match.y1 = b.current.y1;
       match.y2 = b.current.y2;
       match.sag = b.current.sag;
+      match.swayY = b.windSwayY || 0;
+      match.windSwayX = b.windSwayX || 0;
       match.deckOffset = b.deckOffset;
+      match.effectiveDeckOffset = b.effectiveDeckOffset;
       match.state = b.state;
       match.stability = b.stability;
       match.calibration = b.calibration;
@@ -497,14 +515,16 @@
     const wTarget = c.targetWidthPx;
     const oTarget = c.targetDeckOffsetPx;
 
-    // Keep live measurements synchronized with physical bridge state
+    // Keep live measurements synchronized with physical (and wind-loaded) bridge state
     const widthNow = b.current && isFinite(b.current.widthPx) ? b.current.widthPx : c.measuredWidthPx;
-    const offsetNow = isFinite(b.deckOffset) ? b.deckOffset : c.measuredOffsetPx;
+    const baseOffsetNow = isFinite(b.deckOffset) ? b.deckOffset : c.measuredOffsetPx;
+    const liveOffsetNow = !c.committed && isFinite(b.effectiveDeckOffset) ? b.effectiveDeckOffset : baseOffsetNow;
     if (isFinite(widthNow)) c.measuredWidthPx = widthNow;
-    if (isFinite(offsetNow)) c.measuredOffsetPx = offsetNow;
+    if (isFinite(liveOffsetNow)) c.measuredOffsetPx = liveOffsetNow;
 
     const wErr = isFinite(c.measuredWidthPx) ? Math.abs(c.measuredWidthPx - wTarget) : NaN;
     const oErr = isFinite(c.measuredOffsetPx) ? Math.abs(c.measuredOffsetPx - oTarget) : NaN;
+    const baseOErr = isFinite(baseOffsetNow) ? Math.abs(baseOffsetNow - oTarget) : NaN;
 
     if (!isFinite(wErr) && !isFinite(oErr)) {
       c.status = "UNKNOWN";
@@ -526,6 +546,7 @@
 
     const wOk = !isFinite(wErr) || wErr <= c.widthTolerancePx;
     const oOk = !isFinite(oErr) || oErr <= c.offsetTolerancePx;
+    const baseOOk = !isFinite(baseOErr) || baseOErr <= c.offsetTolerancePx;
     const wWarn = isFinite(wErr) && wErr <= Math.max(c.widthTolerancePx * 2.5, c.widthTolerancePx + 4);
     const oWarn = isFinite(oErr) && oErr <= Math.max(c.offsetTolerancePx * 6, 0.5);
 
@@ -538,11 +559,11 @@
       c.liveStatus = "UNSAFE";
     }
 
-    if (c.committed && c.liveReady) {
+    if (c.committed && isFinite(wErr) && isFinite(baseOErr) && wOk && baseOOk) {
       c.status = "SAFE";
       c.calibrated = true;
     } else {
-      if (c.committed && !c.liveReady) {
+      if (c.committed && !(wOk && baseOOk)) {
         c.committed = false;
       }
       c.status = c.liveReady ? "READY" : c.liveStatus;
@@ -552,13 +573,13 @@
 
   /**
    * Commit current bridge measurement to the node. Only transitions to SAFE
-   * when both width and micrometer deck height are within tolerance.
+   * when both width and live (wind-aware) micrometer deck height are within tolerance.
    */
   function commitManualCalibration(bridgeIdOrIndex) {
     const b = findBridge(bridgeIdOrIndex);
     if (!b) return null;
     b.calibration.measuredWidthPx = b.current.widthPx;
-    b.calibration.measuredOffsetPx = b.deckOffset;
+    b.calibration.measuredOffsetPx = isFinite(b.effectiveDeckOffset) ? b.effectiveDeckOffset : b.deckOffset;
     evaluateCalibrationNode(b);
     if (b.calibration.liveReady) {
       b.calibration.committed = true;
@@ -693,7 +714,8 @@
 
     state.bridges.forEach((b) => {
       const cur = b.current;
-      const x1 = cur.x1, x2 = cur.x2, y1 = cur.y1, y2 = cur.y2;
+      const swayY = b.windSwayY || 0;
+      const x1 = cur.x1, x2 = cur.x2, y1 = cur.y1 + swayY, y2 = cur.y2 + swayY;
       const sag = cur.sag;
       const midX = (x1 + x2) * 0.5;
       const midY = (y1 + y2) * 0.5 + sag;
@@ -795,7 +817,7 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const bandHalf = (b.levelCode === "LVL-01" || b.levelCode === "LVL-02") ? 6 : CFG.TOLERANCE_WARN;
+        const bandHalf = (b.levelCode === "LVL-01" || b.levelCode === "LVL-02" || b.levelCode === "LVL-03") ? 6 : CFG.TOLERANCE_WARN;
         const bandColor =
           nodeStatus === "SAFE" ? "rgba(16,185,129,0.18)"
             : nodeStatus === "READY" ? "rgba(56,189,248,0.18)"
@@ -805,8 +827,8 @@
         ctx.fillStyle = bandColor;
         ctx.fillRect(tx1 - 24, guideY - bandHalf, (tx2 - tx1) + 48, bandHalf * 2);
 
-        // Show target width brackets and numeric target guide in LVL-01/LVL-02 or when Laser Guide SW2 is active
-        if ((laserGuideOn || b.levelCode === "LVL-01" || b.levelCode === "LVL-02") && b.calibration) {
+        // Show target width brackets and numeric target guide in LVL-01/02/03 or when Laser Guide SW2 is active
+        if ((laserGuideOn || b.levelCode === "LVL-01" || b.levelCode === "LVL-02" || b.levelCode === "LVL-03") && b.calibration) {
           ctx.strokeStyle = tutorialHighlight === "bridge-span"
             ? `rgba(56, 189, 248, ${(0.65 + pulseWave * 0.35).toFixed(2)})`
             : "rgba(56, 189, 248, 0.9)";
@@ -867,7 +889,7 @@
     const c = b.calibration;
     if (!c) return;
     const cx = (b.current.x1 + b.current.x2) * 0.5;
-    const cy = b.current.y1 - 30;
+    const cy = b.current.y1 + (b.windSwayY || 0) - 30;
 
     let color = "#94a3b8";
     if (c.status === "SAFE") color = CFG.NODE_SAFE;

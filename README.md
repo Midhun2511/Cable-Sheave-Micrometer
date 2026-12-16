@@ -1,6 +1,6 @@
-# Cable-Sheave Calibration Challenge (Phase 10: Level 2 – Mirror Switch Challenge)
+# Cable-Sheave Calibration Challenge (Phase 11: Level 3 – Crosswind Challenge)
 
-A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude mountain tramways. Includes the complete playable **Level 1 – Beginner Calibration (`LVL-01`)** and **Level 2 – Mirror Switch Challenge (`LVL-02`: Golden Pine Ridges)** featuring dual adjustable bridges, dual precision micrometers (`M1`/`M2`), rotating optical mirror panels (`MP1`–`MP3`) toggled in exact `+45°` increments by interactive switches (`SW1`–`SW3`), live 2D laser beam reflection, a canyon jump hazard, and a complete win/lose progression system.
+A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude mountain tramways. Features complete playable sectors for **Level 1 – Beginner Calibration (`LVL-01`)**, **Level 2 – Mirror Switch Challenge (`LVL-02`)**, and **Level 3 – Crosswind Challenge (`LVL-03`: Gale-Swept Granite Ridge)** adding cyclical horizontal crosswind gusts, dynamic suspended cable sway, wind-perturbed bridge calibration, wind direction/strength & safe timing window indicators, and full win/lose states.
 
 ## Folder Structure
 
@@ -18,6 +18,7 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 ├── micrometer.js       # Dual precision micrometer dials (M1/M2; mouse drag, wheel, Shift+WASD)
 ├── mirrors.js            # Optical laser emitter, rotating +45° mirror panels, sensor & barrier
 ├── switches.js           # Interactive switches (utility & +45° mirror toggles) & Release Gate
+├── wind.js               # Horizontal crosswind cycles, cable sway, bridge motion & timing HUD
 ├── index.html            # Entry HTML page with 16:9 stage, docks, quick keys modal & overlays
 ├── style.css             # Responsive stage, glassmorphic menus, compact docks & interaction glow
 ├── script.js             # Core engine loop, unified mouse/keyboard controller & renderer
@@ -43,6 +44,13 @@ A single-screen 2D HTML5 Canvas educational puzzle game set across high-altitude
 - **Rotating Mirror Panels (`MP1`–`MP3`) & Exact `+45°` Switches**: Toggling `SW1`–`SW3` (canvas switch, dock pill, `F`, or `Toggle` button) rotates its connected mirror panel **exactly `+45°`** per activation, updating the panel visually with protractor ticks and live laser beam reflections (`MP1: 135°`, `MP2: 135°`, `MP3: 45°` energize the Optical Sensor and open the Optical Barrier).
 - **Dual Micrometer Dock (`M1` & `M2`)**: Calibrating both `B1-NODE` (`M1`) and `B2-NODE` (`M2`) to `SAFE` unlocks marble release.
 - **Complete Win & Lose System**: `LVL-02` tracks **3 crossing lives** and a **180-second timer**. Falling into a gorge/trench or hitting a closed optical barrier deducts 1 life; losing all 3 lives or letting time expire triggers the **Level Failed** modal with instant Retry (`R`). Reaching the Summit Goal with both bridges calibrated and the optical barrier open wins `LVL-02` and unlocks `LVL-03`.
+
+## Phase 11 Level 3 Highlights (`LVL-03`: Crosswind Challenge)
+
+- **Windy Alpine Environment & Cable Sway**: Cyclical crosswinds sweep across a storm-swept ridge, bowing suspended tram haul cables and swaying the tram cabin and bridge decks dynamically (`wind.js`).
+- **Wind Indicators & Safe Timing Windows**: Live windsock/vane mast, animated canyon wind ribbons, top HUD (`CROSSWIND` + `TIMING WINDOW`), and a canvas wind banner show wind direction (`←`/`→`), speed (`m/s`), Beaufort bars, and **Safe Launch Window** countdowns.
+- **Calibration Under Changing Wind**: Un-damped gusts oscillate bridge deck loads (`B1`: `224 px` @ `10.500 mm`, `B2`: `230 px` @ `12.000 mm`) until stabilized with **`SW1` Sway Damper (`F`)**, bridge stiffness (`T`), or calm wind phases.
+- **Crosswind Marble Physics & Win/Lose**: Horizontal wind pushes rolling and airborne marbles (`-365 px/s²` headwind gale vs gentle `+44 px/s²` Safe Window tailwind). Launch during the green **SAFE WINDOW** and hop (`I`) across the Wind Chasm into `SUMMIT GOAL` to unlock `LVL-04` (`3` lives, `180s` timer).
 
 ## Controls (Phases 1–10)
 

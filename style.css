@@ -2293,11 +2293,26 @@ body.reduced-motion *::before {
   }
 }
 
-/* === PHASE 10: Dual Micrometers, Mirror Status & Lose Modal === */
+/* === PHASE 10 & 11: Dual Micrometers, Mirror/Wind HUD & Lose Modal === */
 .target-calibration-hud.has-extra-metrics {
-  left: 21%;
-  width: 45.4%;
+  left: 20.6%;
+  width: 46%;
   grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.target-calibration-hud.has-extra-metrics.has-7-metrics {
+  left: 20.2%;
+  width: 46.6%;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.target-metric.is-danger {
+  border-color: rgba(239, 68, 68, 0.78);
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.target-metric.is-danger .target-metric__value {
+  color: #fca5a5;
 }
 
 .micrometer-channels {

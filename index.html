@@ -94,7 +94,7 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 10</span>
+            <span class="phase-badge">PHASE 11</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
@@ -135,15 +135,23 @@
             <span class="target-metric__label">BRIDGE NODE</span>
             <strong class="target-metric__value" id="target-node-readout">UNSAFE</strong>
           </div>
-          <div class="target-metric is-hidden" id="target-metric-mirrors">
+          <div class="target-metric is-hidden" id="target-metric-mirrors" hidden>
             <span class="target-metric__label">MIRRORS · 45°</span>
             <strong class="target-metric__value" id="target-mirrors-readout">0 / 3</strong>
+          </div>
+          <div class="target-metric is-hidden" id="target-metric-wind" hidden>
+            <span class="target-metric__label">CROSSWIND</span>
+            <strong class="target-metric__value" id="target-wind-readout">&rarr; 3.4 m/s</strong>
+          </div>
+          <div class="target-metric is-hidden" id="target-metric-window" hidden>
+            <span class="target-metric__label">TIMING WINDOW</span>
+            <strong class="target-metric__value" id="target-window-readout">SAFE 5.2s</strong>
           </div>
           <div class="target-metric" id="target-metric-goal">
             <span class="target-metric__label">MARBLE GOAL</span>
             <strong class="target-metric__value" id="target-goal-readout">AT GATE</strong>
           </div>
-          <div class="target-metric is-hidden" id="target-metric-vitals">
+          <div class="target-metric is-hidden" id="target-metric-vitals" hidden>
             <span class="target-metric__label">LIVES / TIME</span>
             <strong class="target-metric__value" id="target-vitals-readout">3 · 180s</strong>
           </div>
@@ -358,7 +366,7 @@
         <!-- Phase 10: In-game Quick Keyboard & Mouse Guide Modal -->
         <section id="controls-quick-modal" class="screen-overlay screen-modal" aria-label="Keyboard and Mouse Quick Guide" hidden>
           <div class="modal-card modal-card--wide glass-panel">
-            <div class="modal-badge">PHASE 10 &middot; CONTROLS CHEATSHEET</div>
+            <div class="modal-badge">PHASE 11 &middot; CONTROLS CHEATSHEET</div>
             <h2 class="modal-title">Keyboard &amp; Mouse Controls</h2>
             <div class="quick-controls-grid">
               <div class="quick-group">
@@ -685,7 +693,7 @@
             <p id="failed-level-reason" class="modal-subtitle">All marble attempts were lost on the canyon route.</p>
             <div class="complete-metrics-grid">
               <div class="metric-box"><span>Bridge Nodes</span><strong id="failed-bridges">0 / 2</strong></div>
-              <div class="metric-box"><span>Mirrors Aligned</span><strong id="failed-mirrors">0 / 3</strong></div>
+              <div class="metric-box"><span id="failed-extra-label">Mirrors Aligned</span><strong id="failed-mirrors">0 / 3</strong></div>
               <div class="metric-box"><span>Attempts Left</span><strong id="failed-lives">0 / 3</strong></div>
             </div>
             <div class="modal-actions modal-actions--row">
@@ -717,6 +725,7 @@
 
     <!-- Load order matters: base data → subsystems → engine -->
     <script src="levels/levels.js"></script>
+    <script src="wind.js"></script>
     <script src="marble.js"></script>
     <script src="bridge.js"></script>
     <script src="micrometer.js"></script>

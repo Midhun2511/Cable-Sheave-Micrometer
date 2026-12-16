@@ -110,6 +110,10 @@
   const targetNodeReadout = document.getElementById("target-node-readout");
   const targetMetricMirrors = document.getElementById("target-metric-mirrors");
   const targetMirrorsReadout = document.getElementById("target-mirrors-readout");
+  const targetMetricWind = document.getElementById("target-metric-wind");
+  const targetWindReadout = document.getElementById("target-wind-readout");
+  const targetMetricWindow = document.getElementById("target-metric-window");
+  const targetWindowReadout = document.getElementById("target-window-readout");
   const targetMetricVitals = document.getElementById("target-metric-vitals");
   const targetVitalsReadout = document.getElementById("target-vitals-readout");
   const targetMetricGoal = document.getElementById("target-metric-goal");
@@ -217,6 +221,7 @@
   const failedLevelTitle = document.getElementById("failed-level-title");
   const failedLevelReason = document.getElementById("failed-level-reason");
   const failedBridges = document.getElementById("failed-bridges");
+  const failedExtraLabel = document.getElementById("failed-extra-label");
   const failedMirrors = document.getElementById("failed-mirrors");
   const failedLives = document.getElementById("failed-lives");
   const failedBtnRetry = document.getElementById("failed-btn-retry");
@@ -418,8 +423,12 @@
     const runtimeLevel = {
       id: blueprint.id, code: blueprint.code, name: blueprint.name,
       subtitle: blueprint.subtitle, difficulty: blueprint.difficulty, parTimeSeconds: blueprint.parTimeSeconds,
-      maxLives: blueprint.maxLives != null ? blueprint.maxLives : null,
-      timeLimitSeconds: blueprint.timeLimitSeconds != null ? blueprint.timeLimitSeconds : null,
+      maxLives: blueprint.maxLives != null
+        ? blueprint.maxLives
+        : (blueprint.objectives && blueprint.objectives.maxLives != null ? blueprint.objectives.maxLives : null),
+      timeLimitSeconds: blueprint.timeLimitSeconds != null
+        ? blueprint.timeLimitSeconds
+        : (blueprint.objectives && blueprint.objectives.timeLimitSeconds != null ? blueprint.objectives.timeLimitSeconds : null),
       tutorialBadge: blueprint.tutorialBadge || null,
       environment: { ...blueprint.environment }, terrainPoints: terrain,
       stations: {
@@ -430,6 +439,7 @@
       laserEmitter: blueprint.laserEmitter ? { ...blueprint.laserEmitter } : null,
       opticalReceiver: blueprint.opticalReceiver ? { ...blueprint.opticalReceiver } : null,
       opticalBarrier: blueprint.opticalBarrier ? { ...blueprint.opticalBarrier } : null,
+      wind: blueprint.wind ? { ...blueprint.wind } : null,
       mirrors, switches,
       destination, tutorial, sceneryProps,
       cable: { ...blueprint.cable, currentTensionKN: blueprint.cable.baseTensionKN },
@@ -448,7 +458,7 @@
     const initialLevel = totalLevels > 0 ? createLevelRuntime(0) : null;
     const cloudCount = initialLevel ? initialLevel.environment.cloudCount : 4;
     return {
-      phase: "PHASE_10_LEVEL_2_MIRROR_SWITCH",
+      phase: "PHASE_11_LEVEL_3_CROSSWIND_CHALLENGE",
       screen: SCREENS.MAIN_MENU, returnScreen: SCREENS.MAIN_MENU, status: "MENU", isPaused: false,
       currentLevelIndex: 0, previewLevelIndex: null, totalLevels,
       architectureValid: totalLevels >= CONFIG.MIN_LEVEL_ARCHITECTURE,
@@ -731,6 +741,7 @@
       saveProgress();
     }
     clearAllActiveInputs();
+    if (globalScope.WindSystem && globalScope.WindSystem.rebuild) globalScope.WindSystem.rebuild();
     if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.rebuild) globalScope.AdjustableBridge.rebuild();
     if (globalScope.MirrorSystem && globalScope.MirrorSystem.rebuild) globalScope.MirrorSystem.rebuild();
     if (globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.rebuild) globalScope.InteractiveSwitches.rebuild();
@@ -831,7 +842,16 @@
     }
     AudioFX.play("nodeSafe");
     const multiBridge = gameState.activeLevel && Array.isArray(gameState.activeLevel.bridges) && gameState.activeLevel.bridges.length > 1;
-    showToast(multiBridge ? "Marble released — clear the barrier, bridges & trench!" : "Marble released — rolling across Bridge B1!", "success");
+    const windState = globalScope.WindSystem && globalScope.WindSystem.isActive && globalScope.WindSystem.isActive()
+      ? globalScope.WindSystem.getState()
+      : null;
+    if (windState && !windState.isSafeWindow) {
+      showToast(`⚠ Launched during ${windState.phaseLabel}! Watch the Wind Chasm!`, "warning");
+    } else if (windState && windState.isSafeWindow) {
+      showToast(`Launched in Safe Wind Window (${windState.windowRemaining.toFixed(1)}s)! Hop [I] at Chasm!`, "success");
+    } else {
+      showToast(multiBridge ? "Marble released — clear the barrier, bridges & trench!" : "Marble released — rolling across Bridge B1!", "success");
+    }
     syncGameplayCalibrationUi();
   }
   function resetMarble() {
@@ -885,6 +905,8 @@
     const mirrorsAligned = mirrorsTotal > 0 && globalScope.MirrorSystem && globalScope.MirrorSystem.getAlignedCount
       ? globalScope.MirrorSystem.getAlignedCount()
       : 0;
+    const windEnabled = Boolean(level.wind && level.wind.enabled && globalScope.WindSystem);
+    const damperUsed = Boolean(globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.isDamperOn && globalScope.InteractiveSwitches.isDamperOn());
     gameState.lastCompletionStats = {
       levelCode: level.code, levelName: level.name,
       accuracyPct: combinedAcc, timeSeconds: gameState.levelTimerSeconds,
@@ -894,6 +916,8 @@
       micrometerPrecision: computeMicrometerMetrics().precisionMicrons,
       mirrorsAligned,
       mirrorsTotal,
+      windEnabled,
+      damperUsed,
       livesLeft: gameState.lives,
       maxLives: gameState.maxLives != null ? gameState.maxLives : 3,
       unlockedNextLevel: unlockedNext
@@ -909,6 +933,8 @@
     const mirrorsAligned = mirrorsTotal > 0 && globalScope.MirrorSystem && globalScope.MirrorSystem.getAlignedCount
       ? globalScope.MirrorSystem.getAlignedCount()
       : 0;
+    const windEnabled = Boolean(level.wind && level.wind.enabled && globalScope.WindSystem);
+    const wState = windEnabled ? globalScope.WindSystem.getState() : null;
     gameState.lastFailStats = {
       levelCode: level.code,
       badgeText: `${level.code} FAILED`,
@@ -918,6 +944,8 @@
       bridgesTotal: b.total,
       mirrorsAligned,
       mirrorsTotal,
+      windEnabled,
+      windSummary: wState ? `${wState.direction >= 0 ? "→" : "←"} ${wState.speedMs.toFixed(1)} m/s (${wState.phaseKind})` : "",
       livesLeft: Math.max(0, gameState.lives || 0),
       maxLives: gameState.maxLives
     };
@@ -930,6 +958,8 @@
     let reasonMsg = "Marble fell off the route!";
     if (reasonKind === "barrier") {
       reasonMsg = "Marble struck the closed Optical Barrier! Align MP1–MP3 with SW1–SW3 first.";
+    } else if (reasonKind === "wind") {
+      reasonMsg = `Headwind gale blew the marble off into ${detail || "a chasm"}! Launch in SAFE WINDOW.`;
     } else if (reasonKind === "hazard") {
       reasonMsg = `Marble fell into ${detail || "a hazard"}!`;
     }
@@ -1079,11 +1109,15 @@
     if (completeBridges) completeBridges.textContent = `${s.nodesSafe} / ${s.bridgesTotal} nodes`;
     if (completeMicrometer) completeMicrometer.textContent = `±${s.micrometerPrecision} µm`;
     if (completeExtraBox) {
-      const showMirrors = s.mirrorsTotal > 0;
-      completeExtraBox.hidden = !showMirrors;
-      if (showMirrors) {
+      const showExtra = s.mirrorsTotal > 0 || s.windEnabled;
+      completeExtraBox.hidden = !showExtra;
+      completeExtraBox.classList.toggle("is-hidden", !showExtra);
+      if (s.mirrorsTotal > 0) {
         if (completeExtraLabel) completeExtraLabel.textContent = "Mirrors & Lives";
         if (completeExtraValue) completeExtraValue.textContent = `${s.mirrorsAligned}/${s.mirrorsTotal} · ♥ ${s.livesLeft}/${s.maxLives}`;
+      } else if (s.windEnabled) {
+        if (completeExtraLabel) completeExtraLabel.textContent = "Shield & Lives";
+        if (completeExtraValue) completeExtraValue.textContent = `${s.damperUsed ? "Damper ON" : "Manual"} · ♥ ${s.livesLeft}/${s.maxLives}`;
       }
     }
     if (completeBtnNext) completeBtnNext.hidden = !s.unlockedNextLevel;
@@ -1095,7 +1129,8 @@
     if (failedLevelTitle) failedLevelTitle.textContent = f.title || "Crossing Failed";
     if (failedLevelReason) failedLevelReason.textContent = f.reason || "Verify bridges, mirror angles, and jump timing.";
     if (failedBridges) failedBridges.textContent = `${f.nodesSafe} / ${f.bridgesTotal} nodes`;
-    if (failedMirrors) failedMirrors.textContent = `${f.mirrorsAligned} / ${f.mirrorsTotal} aligned`;
+    if (failedExtraLabel) failedExtraLabel.textContent = f.windEnabled ? "Wind State" : "Mirrors Aligned";
+    if (failedMirrors) failedMirrors.textContent = f.windEnabled ? (f.windSummary || "GALE") : `${f.mirrorsAligned} / ${f.mirrorsTotal} aligned`;
     if (failedLives) failedLives.textContent = f.maxLives != null ? `${f.livesLeft} / ${f.maxLives}` : "∞";
   }
   function syncCalibrationDock() {
@@ -1261,7 +1296,7 @@
 
     const wCur = b.current ? b.current.widthPx : 0;
     const wOk = Math.abs(wCur - c.targetWidthPx) <= c.widthTolerancePx;
-    const hCur = b.deckOffset;
+    const hCur = typeof b.effectiveDeckOffset === "number" && !c.committed ? b.effectiveDeckOffset : b.deckOffset;
     const hErr = Math.abs(hCur - c.targetDeckOffsetPx);
     const hOk = hErr <= c.offsetTolerancePx;
     const hClose = hErr <= Math.max(c.offsetTolerancePx * 6, 1.0);
@@ -1309,6 +1344,7 @@
     let mirrorsOpen = true;
     if (targetMetricMirrors) {
       targetMetricMirrors.hidden = !hasMirrors;
+      targetMetricMirrors.classList.toggle("is-hidden", !hasMirrors);
       if (hasMirrors) {
         const ms = globalScope.MirrorSystem;
         const alignedCount = ms.getAlignedCount ? ms.getAlignedCount() : 0;
@@ -1325,9 +1361,35 @@
       }
     }
 
+    const hasWind = Boolean(level.wind && level.wind.enabled && globalScope.WindSystem && globalScope.WindSystem.isActive());
+    const windState = hasWind ? globalScope.WindSystem.getState() : null;
+    if (targetMetricWind) {
+      targetMetricWind.hidden = !hasWind;
+      targetMetricWind.classList.toggle("is-hidden", !hasWind);
+      if (windState) {
+        const arrow = windState.direction >= 0 ? "→" : "←";
+        if (targetWindReadout) targetWindReadout.textContent = `${arrow} ${windState.speedMs.toFixed(1)} m/s`;
+        targetMetricWind.classList.toggle("is-met", windState.isSafeWindow);
+        targetMetricWind.classList.toggle("is-warn", !windState.isSafeWindow && windState.phaseKind !== "GALE");
+        targetMetricWind.classList.toggle("is-danger", windState.phaseKind === "GALE");
+      }
+    }
+    if (targetMetricWindow) {
+      targetMetricWindow.hidden = !hasWind;
+      targetMetricWindow.classList.toggle("is-hidden", !hasWind);
+      if (windState) {
+        const shortTag = windState.isSafeWindow ? "SAFE" : windState.phaseKind === "GALE" ? "GALE" : "SHIFT";
+        if (targetWindowReadout) targetWindowReadout.textContent = `${shortTag} ${windState.windowRemaining.toFixed(1)}s`;
+        targetMetricWindow.classList.toggle("is-met", windState.isSafeWindow);
+        targetMetricWindow.classList.toggle("is-warn", !windState.isSafeWindow && windState.phaseKind !== "GALE");
+        targetMetricWindow.classList.toggle("is-danger", windState.phaseKind === "GALE");
+      }
+    }
+
     const hasVitals = gameState.maxLives != null || gameState.timeRemainingSeconds != null;
     if (targetMetricVitals) {
       targetMetricVitals.hidden = !hasVitals;
+      targetMetricVitals.classList.toggle("is-hidden", !hasVitals);
       if (hasVitals) {
         const rem = gameState.timeRemainingSeconds != null ? Math.max(0, Math.ceil(gameState.timeRemainingSeconds)) : null;
         const timeStr = rem != null
@@ -1341,20 +1403,26 @@
       }
     }
 
+    const metricCount = 4 + (hasMirrors ? 1 : 0) + (hasWind ? 2 : 0) + (hasVitals ? 1 : 0);
+    targetCalibrationHud.classList.toggle("has-extra-metrics", metricCount > 4);
+    targetCalibrationHud.classList.toggle("has-7-metrics", metricCount >= 7);
+
     const goalStatus = gameState.destinationReached
       ? "ARRIVED ✓"
       : gameState.marbleReleased
       ? "ROLLING → GOAL"
-      : allSafe && mirrorsOpen
-      ? "READY · PRESS [G]"
       : allSafe && !mirrorsOpen
       ? "ALIGN MIRRORS"
+      : allSafe && hasWind && windState && !windState.isSafeWindow
+      ? "WAIT SAFE WIND"
+      : allSafe
+      ? "READY · PRESS [G]"
       : "LOCKED";
     if (targetGoalReadout) targetGoalReadout.textContent = goalStatus;
     if (targetMetricGoal) {
       targetMetricGoal.classList.toggle("is-met", gameState.destinationReached);
-      targetMetricGoal.classList.toggle("is-ready", !gameState.destinationReached && (gameState.marbleReleased || (allSafe && mirrorsOpen)));
-      targetMetricGoal.classList.remove("is-warn");
+      targetMetricGoal.classList.toggle("is-ready", !gameState.destinationReached && (gameState.marbleReleased || (allSafe && mirrorsOpen && (!windState || windState.isSafeWindow))));
+      targetMetricGoal.classList.toggle("is-warn", !gameState.destinationReached && allSafe && mirrorsOpen && Boolean(windState && !windState.isSafeWindow));
     }
   }
   function getTutorialStepDoneMap(level) {
@@ -1364,12 +1432,14 @@
     const c = b && b.calibration ? b.calibration : null;
     if (!level || !b || !c) return {};
     const wOk = Math.abs(b.current.widthPx - c.targetWidthPx) <= c.widthTolerancePx;
-    const hRough = Math.abs(b.deckOffset - c.targetDeckOffsetPx) <= 1.2;
-    const hFine = Math.abs(b.deckOffset - c.targetDeckOffsetPx) <= c.offsetTolerancePx;
+    const hCur = typeof b.effectiveDeckOffset === "number" && !c.committed ? b.effectiveDeckOffset : b.deckOffset;
+    const hRough = Math.abs(hCur - c.targetDeckOffsetPx) <= 1.2;
+    const hFine = Math.abs(hCur - c.targetDeckOffsetPx) <= c.offsetTolerancePx;
     const nodeSafe = Boolean(mod.isCalibrationSafe && mod.isCalibrationSafe());
     const b0Safe = Boolean(bridges[0] && bridges[0].calibration && bridges[0].calibration.status === "SAFE");
     const b1Safe = Boolean(bridges[1] && bridges[1].calibration && bridges[1].calibration.status === "SAFE");
     const mirrorsReady = Boolean(globalScope.MirrorSystem && globalScope.MirrorSystem.isAligned && globalScope.MirrorSystem.isAligned());
+    const damperOn = Boolean(globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.isDamperOn && globalScope.InteractiveSwitches.isDamperOn());
     return {
       span: wOk,
       height: hRough,
@@ -1379,7 +1449,11 @@
       "l2-mirrors": mirrorsReady,
       "l2-b1": b0Safe,
       "l2-b2": b1Safe,
-      "l2-route": Boolean(gameState.destinationReached)
+      "l2-route": Boolean(gameState.destinationReached),
+      "l3-wind": damperOn || (b0Safe && b1Safe),
+      "l3-b1": b0Safe,
+      "l3-b2": b1Safe,
+      "l3-window": Boolean(gameState.destinationReached)
     };
   }
   function syncTutorialState() {
@@ -1431,7 +1505,7 @@
     const doneMap = getTutorialStepDoneMap(level);
 
     if (tutorialBadge) {
-      tutorialBadge.textContent = level.tutorialBadge || (level.id === 2 ? "LVL-02 CHALLENGE" : "BEGINNER GUIDE");
+      tutorialBadge.textContent = level.tutorialBadge || (level.id === 3 ? "CROSSWIND CHALLENGE" : level.id === 2 ? "LVL-02 CHALLENGE" : "BEGINNER GUIDE");
     }
     if (tutorialStepCounter) tutorialStepCounter.textContent = `Step ${idx + 1} / ${steps.length}`;
     if (tutorialDots) {
@@ -1441,11 +1515,14 @@
     }
     if (tutorialTitle) tutorialTitle.textContent = step.title;
     if (tutorialText) {
-      if ((step.id === "release" || step.id === "l2-route") && gameState.marbleReleased && !gameState.destinationReached) {
-        tutorialText.textContent = step.id === "l2-route"
+      const isRouteStep = step.id === "release" || step.id === "l2-route" || step.id === "l3-window";
+      if (isRouteStep && gameState.marbleReleased && !gameState.destinationReached) {
+        tutorialText.textContent = step.id === "l3-window"
+          ? "Marble rolling! Keep an eye on the Crosswind Gauge & hop [I] across the Wind Chasm into Summit Goal!"
+          : step.id === "l2-route"
           ? "Marble rolling! Hop [I] across the East Trench around x=942 to land safely before the Summit Goal!"
           : "Marble released! Watch it roll across Bridge B1 into the Summit Goal (or steer/hop with J/L/I).";
-      } else if ((step.id === "release" || step.id === "l2-route") && gameState.destinationReached) {
+      } else if (isRouteStep && gameState.destinationReached) {
         tutorialText.textContent = "Destination reached! Calibration & crossing complete!";
       } else {
         tutorialText.textContent = step.text;
@@ -2418,6 +2495,9 @@
       plat.swayY = sway; plat.currentY = plat.baseY + sway;
     });
     (level.bridges || []).forEach((bridge) => {
+      if (globalScope.WindSystem && globalScope.WindSystem.isActive && globalScope.WindSystem.isActive()) {
+        return;
+      }
       bridge.swayY = reduced ? 0 : Math.sin(t * 2.1 + (bridge.swayPhase || 0)) * (bridge.swayAmplitude || 1.2) * windFactor * 0.5;
     });
   }
@@ -2444,10 +2524,18 @@
     gameState.time.elapsed += dt;
     const wheelSpeed = gameState.tram.isDispatching ? 2.1 : 0.7;
     gameState.scenery.wheelAngle = (gameState.scenery.wheelAngle + dt * wheelSpeed) % (Math.PI * 2);
+    const windSwayBias = globalScope.WindSystem && globalScope.WindSystem.isActive && globalScope.WindSystem.isActive()
+      ? (globalScope.WindSystem.getState().signedSpeedMs / 17.5) * 0.14
+      : 0;
     const windFactor = level.environment.windSpeedMs * 0.0045;
-    gameState.tram.swayAngle = gameState.settings.reducedMotion ? 0 : Math.sin(gameState.time.elapsed * 1.9) * (0.018 + windFactor);
-    const windDir = level.environment.windDirection || 1;
-    const windBoost = 1 + level.environment.windSpeedMs * 0.14;
+    gameState.tram.swayAngle = gameState.settings.reducedMotion ? 0 : windSwayBias + Math.sin(gameState.time.elapsed * 1.9) * (0.018 + windFactor);
+    const windDir = globalScope.WindSystem && globalScope.WindSystem.isActive && globalScope.WindSystem.isActive()
+      ? globalScope.WindSystem.getState().direction
+      : (level.environment.windDirection || 1);
+    const liveWindSpeed = globalScope.WindSystem && globalScope.WindSystem.isActive && globalScope.WindSystem.isActive()
+      ? globalScope.WindSystem.getState().speedMs
+      : (level.environment.windSpeedMs || 2);
+    const windBoost = 1 + liveWindSpeed * 0.14;
     if (!gameState.settings.reducedMotion) {
       gameState.scenery.clouds.forEach((cloud) => {
         cloud.x += cloud.speed * windBoost * windDir * dt;
@@ -2466,6 +2554,10 @@
 
     if (gameState.input.deckHoldDelay > 0) {
       gameState.input.deckHoldDelay = Math.max(0, gameState.input.deckHoldDelay - dt);
+    }
+
+    if (globalScope.WindSystem && gameState.screen === SCREENS.PLAYING) {
+      globalScope.WindSystem.update(dt);
     }
 
     if (globalScope.MirrorSystem && gameState.screen === SCREENS.PLAYING) {
@@ -2696,6 +2788,9 @@
       globalScope.InteractiveSwitches.render(ctx, isGameplay, interactionState);
     }
     renderWeatherParticles(level);
+    if (globalScope.WindSystem && globalScope.WindSystem.render) {
+      globalScope.WindSystem.render(ctx, isGameplay);
+    }
     if (isGameplay) renderRouteHints(level);
     if (isGameplay && globalScope.RollingMarble && globalScope.RollingMarble.render) globalScope.RollingMarble.render(ctx);
     renderCelebrationParticles();
@@ -3244,10 +3339,16 @@
   function buildCableSpans(anchors, sagFactor) {
     const spans = [];
     const ratio = sagFactor > 1 ? sagFactor * 0.01 : (sagFactor || 0.12);
+    const windActive = Boolean(globalScope.WindSystem && globalScope.WindSystem.isActive && globalScope.WindSystem.isActive());
     for (let i = 0; i < anchors.length - 1; i += 1) {
       const p0 = anchors[i], p2 = anchors[i + 1];
-      const midX = (p0.x + p2.x) * 0.5;
-      const midY = (p0.y + p2.y) * 0.5 + ratio * Math.abs(p2.x - p0.x) * 0.5;
+      let midX = (p0.x + p2.x) * 0.5;
+      let midY = (p0.y + p2.y) * 0.5 + ratio * Math.abs(p2.x - p0.x) * 0.5;
+      if (windActive && globalScope.WindSystem.getCableSwayOffset) {
+        const sway = globalScope.WindSystem.getCableSwayOffset(i);
+        midX += sway.dx;
+        midY += sway.dy;
+      }
       spans.push({ p0, p2, ctrl: { x: midX, y: midY } });
     }
     return spans;
@@ -3317,6 +3418,12 @@
           if (!globalScope.MirrorSystem || !globalScope.MirrorSystem.isBarrierActive) return null;
           return globalScope.MirrorSystem.isBarrierActive() ? globalScope.MirrorSystem.getBarrier() : null;
         },
+        getWindForce: () => {
+          if (!gameState.marbleReleased || !globalScope.WindSystem || !globalScope.WindSystem.isActive || !globalScope.WindSystem.isActive()) {
+            return null;
+          }
+          return globalScope.WindSystem.getWindForce();
+        },
         onLand: () => AudioFX.play("marbleLand"),
         onFall: (reason, detail) => {
           AudioFX.play("marbleFall");
@@ -3332,11 +3439,20 @@
       });
     }
 
+    if (globalScope.WindSystem && globalScope.WindSystem.attach) {
+      globalScope.WindSystem.attach({
+        getLevel: () => gameState.activeLevel,
+        getTerrainYAt: (x) => { const l = gameState.activeLevel; return l ? getTerrainYAt(l.terrainPoints, x) : 600; },
+        isDamperOn: () => Boolean(globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.isDamperOn())
+      });
+    }
+
     if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.attach) {
       globalScope.AdjustableBridge.attach({
         getLevel: () => gameState.activeLevel,
         getBridgeYAt: (bridge, x) => getBridgeYAt(bridge, x, 0),
-        getTerrainYAt: (x) => { const l = gameState.activeLevel; return l ? getTerrainYAt(l.terrainPoints, x) : 600; }
+        getTerrainYAt: (x) => { const l = gameState.activeLevel; return l ? getTerrainYAt(l.terrainPoints, x) : 600; },
+        getWindMotion: (bridge, idx) => (globalScope.WindSystem && globalScope.WindSystem.isActive() ? globalScope.WindSystem.getBridgeMotion(bridge, idx) : null)
       });
     }
 

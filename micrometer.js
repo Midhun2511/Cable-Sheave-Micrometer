@@ -126,9 +126,12 @@
       state.targetMM = 0;
       return;
     }
-    state.bridgeOffsetMM = bridge.deckOffset;
-    state.outOfSpan = bridge.deckOffset < CFG.MIN_MM - 1e-6 || bridge.deckOffset > CFG.MAX_MM + 1e-6;
-    state.readingMM = clamp(bridge.deckOffset, CFG.MIN_MM, CFG.MAX_MM);
+    const liveOffset = typeof bridge.effectiveDeckOffset === "number" && !(bridge.calibration && bridge.calibration.committed)
+      ? bridge.effectiveDeckOffset
+      : bridge.deckOffset;
+    state.bridgeOffsetMM = liveOffset;
+    state.outOfSpan = liveOffset < CFG.MIN_MM - 1e-6 || liveOffset > CFG.MAX_MM + 1e-6;
+    state.readingMM = clamp(liveOffset, CFG.MIN_MM, CFG.MAX_MM);
     state.targetMM = bridge.targetDeckOffset;
     state.thimbleAngle = (state.readingMM / CFG.MM_PER_REV) * Math.PI * 2;
     updateStatus();
@@ -143,6 +146,9 @@
     if (!state.reportCalibration) return;
     const bridge = resolveBridge();
     if (!bridge) return;
+    const liveOffset = typeof bridge.effectiveDeckOffset === "number" && !(bridge.calibration && bridge.calibration.committed)
+      ? bridge.effectiveDeckOffset
+      : bridge.deckOffset;
     try {
       state.reportCalibration(bridge.id, {
         // Reading is reported in "mm" units → converted back to px via the
@@ -151,7 +157,7 @@
         // width, they physically set the span via the bridge panel; the
         // micrometer closes the loop by committing the current span width.
         measuredWidthPx: bridge.current ? bridge.current.widthPx : state.readingMM,
-        measuredOffsetPx: bridge.deckOffset
+        measuredOffsetPx: liveOffset
       });
     } catch (_e) { /* ignore host errors */ }
   }

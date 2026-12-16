@@ -637,23 +637,25 @@
     {
       id: 3,
       code: "LVL-03",
-      name: "Steep Granite Climb",
-      subtitle: "High-incline tramway requiring elevated cable tension",
+      name: "Crosswind Challenge",
+      subtitle: "Gusting alpine ridge — stabilize bridge sway & launch during Safe Wind Windows",
       difficulty: "Engineer",
-      parTimeSeconds: 75,
+      parTimeSeconds: 95,
+      maxLives: 3,
+      timeLimitSeconds: 180,
       environment: {
-        themeName: "Alpenglow Granite Pass",
-        skyTop: "#1a2242",
-        skyMid: "#5b4e75",
-        skyBottom: "#e8aa91",
-        horizonGlowColor: "rgba(255, 168, 122, 0.34)",
+        themeName: "Gale-Swept Granite Ridge",
+        skyTop: "#0e1d36",
+        skyMid: "#365475",
+        skyBottom: "#bdd3e6",
+        horizonGlowColor: "rgba(186, 224, 255, 0.30)",
         sunX: 930,
-        sunY: 175,
-        sunRadius: 190,
-        sunColor: "rgba(255, 198, 146, 0.92)",
-        farPeakColor: "#575573",
-        farPeakShadeColor: "#403e59",
-        snowCapColor: "#fbe8e3",
+        sunY: 162,
+        sunRadius: 180,
+        sunColor: "rgba(255, 226, 186, 0.88)",
+        farPeakColor: "#4b5f7a",
+        farPeakShadeColor: "#36465c",
+        snowCapColor: "#eef6fc",
         farPeaks: [
           { x: -40, y: 500 },
           { x: 140, y: 235 },
@@ -671,7 +673,7 @@
           { apexX: 845, apexY: 155, leftX: 780, leftY: 238, rightX: 910, rightY: 226 },
           { apexX: 1200, apexY: 138, leftX: 1135, leftY: 215, rightX: 1265, rightY: 205 }
         ],
-        midFarRidgeColor: "#3c3b57",
+        midFarRidgeColor: "#33475e",
         midFarRidge: [
           { x: 0, y: 475 },
           { x: 255, y: 380 },
@@ -680,8 +682,8 @@
           { x: 990, y: 260 },
           { x: 1280, y: 205 }
         ],
-        midRidgeColor: "#2a2e42",
-        treeColor: "#212538",
+        midRidgeColor: "#243447",
+        treeColor: "#1b2838",
         treeDensity: 30,
         midRidge: [
           { x: 0, y: 505 },
@@ -689,122 +691,188 @@
           { x: 430, y: 420 },
           { x: 665, y: 355 },
           { x: 895, y: 315 },
-          { x: 1110, y: 240 },
-          { x: 1280, y: 220 }
+          { x: 1110, y: 255 },
+          { x: 1280, y: 235 }
         ],
-        terrainTopColor: "#545263",
-        terrainBottomColor: "#1b1d26",
-        terrainRimColor: "rgba(250, 224, 214, 0.45)",
-        rockAccentColor: "rgba(32, 31, 44, 0.55)",
-        snowRimThickness: 2.8,
-        mistColor: "rgba(244, 198, 178, 0.2)",
-        mistY: 430,
-        mistHeight: 115,
+        terrainTopColor: "#505d6e",
+        terrainBottomColor: "#19212c",
+        terrainRimColor: "rgba(226, 244, 255, 0.56)",
+        rockAccentColor: "rgba(28, 36, 48, 0.58)",
+        snowRimThickness: 3.0,
+        mistColor: "rgba(205, 228, 248, 0.24)",
+        mistY: 425,
+        mistHeight: 120,
         weatherType: "flurries",
-        particleCount: 34,
-        particleColor: "rgba(255, 238, 228, 0.65)",
-        windSpeedMs: 7.5,
+        particleCount: 68,
+        particleColor: "rgba(235, 247, 255, 0.78)",
+        windSpeedMs: 14.0,
         windDirection: -1,
-        cloudTint: "rgba(255, 228, 216, 0.66)",
-        cloudShadowTint: "rgba(148, 126, 152, 0.45)",
+        cloudTint: "rgba(235, 245, 255, 0.72)",
+        cloudShadowTint: "rgba(118, 138, 165, 0.45)",
         cloudCount: 5
       },
+      wind: {
+        enabled: true,
+        cycleDuration: 14.0,
+        safeWindowStart: 0.0,
+        safeWindowEnd: 5.2,
+        warningEnd: 6.8,
+        galeEnd: 11.6,
+        safeSpeedMs: 3.4,
+        galePeakSpeedMs: 17.5,
+        safeAccelX: 44,
+        galeAccelX: -365,
+        cableSwayAmplitude: 24,
+        bridgeSwayXAmplitude: 6.5,
+        bridgeSwayYAmplitude: 5.0
+      },
       stations: {
-        base: { x: 110, width: 112, height: 54, bullwheelRadius: 18, label: "BASE" },
-        summit: { x: 1165, width: 108, height: 50, bullwheelRadius: 18, label: "SUMMIT" }
+        base: { x: 92, width: 104, height: 52, bullwheelRadius: 17, label: "BASE" },
+        summit: { x: 1198, width: 104, height: 50, bullwheelRadius: 17, label: "SUMMIT" }
       },
       terrainPoints: [
-        { x: 0, y: 595 },
-        { x: 185, y: 595 },
-        { x: 420, y: 535 },
-        { x: 630, y: 455 },
-        { x: 805, y: 375 },
-        { x: 1010, y: 275 },
-        { x: 1115, y: 212 },
-        { x: 1280, y: 200 }
+        { x: 0, y: 422 },
+        { x: 185, y: 422 },
+        { x: 280, y: 454 },
+        { x: 315, y: 600 },
+        { x: 465, y: 600 },
+        { x: 500, y: 454 },
+        { x: 650, y: 450 },
+        { x: 685, y: 605 },
+        { x: 840, y: 605 },
+        { x: 875, y: 450 },
+        { x: 975, y: 450 },
+        { x: 984, y: 555 },
+        { x: 1016, y: 555 },
+        { x: 1026, y: 450 },
+        { x: 1150, y: 446 },
+        { x: 1280, y: 438 }
       ],
       towers: [
         {
           id: "T1",
-          x: 420,
-          height: 105,
+          x: 575,
+          height: 112,
           sheaveCount: 4,
           sheaveRadius: 7.5,
-          initialOffsetY: -18,
+          initialOffsetY: 0,
           targetOffsetY: 0,
           minOffsetY: -34,
           maxOffsetY: 34,
-          toleranceY: 4.5
+          toleranceY: 5,
+          passableBase: true,
+          archClearance: 54
         },
         {
           id: "T2",
-          x: 805,
-          height: 100,
+          x: 922,
+          height: 108,
           sheaveCount: 4,
           sheaveRadius: 7.5,
-          initialOffsetY: 18,
+          initialOffsetY: 0,
           targetOffsetY: 0,
           minOffsetY: -34,
           maxOffsetY: 34,
-          toleranceY: 4.5
+          toleranceY: 5,
+          passableBase: true,
+          archClearance: 54
         }
       ],
       bridges: [
         {
           id: "B1",
+          code: "B1",
           kind: "narrow-bridge",
-          x1: 475,
-          y1Offset: -18,
-          x2: 735,
-          y2Offset: -18,
-          sag: 14,
-          plankCount: 18,
-          postHeight: 19,
-          swayAmplitude: 2.1,
-          swayPhase: 0.9,
+          x1: 292,
+          fixedY1: 464.5,
+          x2: 488,
+          fixedY2: 464.5,
+          sag: 11,
+          initialDeckOffset: 17.5,
+          plankCount: 16,
+          postHeight: 18,
+          swayAmplitude: 2.4,
+          swayPhase: 0.4,
           deckColor: "#78716c",
+          cableColor: "#e2e8f0",
+          collidable: true
+        },
+        {
+          id: "B2",
+          code: "B2",
+          kind: "narrow-bridge",
+          x1: 662,
+          fixedY1: 462.0,
+          x2: 863,
+          fixedY2: 462.0,
+          sag: 11,
+          initialDeckOffset: 6.2,
+          plankCount: 16,
+          postHeight: 18,
+          swayAmplitude: 2.6,
+          swayPhase: 1.5,
+          deckColor: "#64748b",
           cableColor: "#e2e8f0",
           collidable: true
         }
       ],
-      platforms: [
+      platforms: [],
+      switches: [
         {
-          id: "P1",
-          kind: "suspended-platform",
-          anchorMode: "cliff",
-          x: 338,
-          y: 522,
-          width: 72,
-          height: 12,
-          anchorX: 392,
-          anchorY: 540,
-          swayAmplitude: 1.5,
-          swayPhase: 0.4,
-          label: "GRAN-1",
-          collidable: true
+          id: "SW1",
+          code: "SW1",
+          kind: "damper",
+          name: "Wind Sway Damper",
+          shortLabel: "DAMPER",
+          preferredX: 222,
+          description: "Damps crosswind bridge & cable oscillation by 84%",
+          onColor: "#10b981",
+          offColor: "#64748b"
         },
         {
-          id: "P2",
-          kind: "suspended-platform",
-          anchorMode: "cliff",
-          x: 922,
-          y: 282,
-          width: 82,
-          height: 12,
-          anchorX: 985,
-          anchorY: 286,
-          swayAmplitude: 1.8,
-          swayPhase: 1.6,
-          label: "GRAN-2",
-          collidable: true
+          id: "SW2",
+          code: "SW2",
+          kind: "laser",
+          name: "Laser Sight Guide",
+          shortLabel: "LASER",
+          preferredX: 528,
+          description: "Projects live target width & height calibration guides",
+          onColor: "#38bdf8",
+          offColor: "#64748b"
+        },
+        {
+          id: "SW3",
+          code: "SW3",
+          kind: "catchnet",
+          name: "Emergency Catch Net",
+          shortLabel: "NET",
+          preferredX: 622,
+          description: "Deploys safety catch net beneath gorges against gusts",
+          onColor: "#f59e0b",
+          offColor: "#64748b"
         }
       ],
+      hazards: [
+        { id: "GORGE-1", kind: "gorge-stream", x1: 282, x2: 498, killY: 515, label: "West Wind Gorge" },
+        { id: "GORGE-2", kind: "gorge-stream", x1: 652, x2: 872, killY: 515, label: "East Wind Gorge" },
+        { id: "TRENCH-1", kind: "canyon-trench", x1: 976, x2: 1026, killY: 492, label: "Wind Chasm — Hop [I] in Safe Window!" }
+      ],
+      routeHints: [
+        { x: 964, y: 446, text: "HOP [I] !" }
+      ],
+      destination: {
+        id: "GOAL-3",
+        x: 1105,
+        x1: 1068,
+        x2: 1142,
+        radius: 34,
+        label: "SUMMIT GOAL"
+      },
       sceneryProps: [
-        { id: "PINE-1", kind: "pine-cluster", x: 215, count: 3, scale: 0.85 },
-        { id: "PINE-2", kind: "pine-cluster", x: 870, count: 2, scale: 0.8 },
-        { id: "ROCK-1", kind: "boulder", x: 355, radius: 15, collidable: true },
-        { id: "ROCK-2", kind: "boulder", x: 635, radius: 14, collidable: true },
-        { id: "BEACON-1", kind: "beacon", x: 1020, height: 28, collidable: true }
+        { id: "STR-1", kind: "stream", x: 390, width: 122 },
+        { id: "STR-2", kind: "stream", x: 762, width: 128 },
+        { id: "PINE-1", kind: "pine-cluster", x: 205, count: 2, scale: 0.85 },
+        { id: "BEACON-1", kind: "beacon", x: 1045, height: 28, collidable: false }
       ],
       cable: {
         baseTensionKN: 64,
@@ -814,9 +882,44 @@
         sagFactor: 11,
         cabinMassKg: 1850
       },
+      tutorialBadge: "CROSSWIND CHALLENGE",
+      tutorial: [
+        {
+          id: "l3-wind",
+          stepNumber: 1,
+          title: "Stabilize Against Crosswind",
+          text: "Toggle SW1 Wind Sway Damper ([F]) or stiffen decks ([T]) to steady bridge oscillation & wind drift before locking nodes.",
+          highlight: "switches"
+        },
+        {
+          id: "l3-b1",
+          stepNumber: 2,
+          title: "Calibrate Bridge B1 Under Wind",
+          text: "Widen B1 to 224 px ([E]/W+), dial Micrometer M1 to 10.500 mm, wait or damp gusts until READY, then press [K] to lock B1-NODE SAFE.",
+          highlight: "bridge-span"
+        },
+        {
+          id: "l3-b2",
+          stepNumber: 3,
+          title: "Calibrate Bridge B2 & Micrometer M2",
+          text: "Select B2 ([ or ] or click B2), widen to 230 px, raise & dial M2 to 12.000 mm, and press [K] to commit B2-NODE SAFE.",
+          highlight: "micrometer"
+        },
+        {
+          id: "l3-window",
+          stepNumber: 4,
+          title: "Launch During Safe Wind Window",
+          text: "Watch the Wind Banner & Timing Indicator: wait for the emerald SAFE WINDOW, press [G] to launch, and hop [I] across the Wind Chasm into Summit Goal!",
+          highlight: "marble"
+        }
+      ],
       objectives: {
         maxDeflectionDeg: 6,
-        description: "Compensate for steep grade load across granite pylons."
+        requireMarbleGoal: true,
+        requireWindSafeTiming: true,
+        maxLives: 3,
+        timeLimitSeconds: 180,
+        description: "Stabilize bridges under changing crosswinds and launch in Safe Wind Windows to reach Summit Goal."
       }
     },
     {

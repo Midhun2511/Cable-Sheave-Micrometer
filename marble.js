@@ -53,7 +53,7 @@
     input: { left: false, right: false, hop: false, brake: false },
     inputSources: { left: {}, right: {}, hop: {}, brake: {} },
     getLevel: null, getColliders: null,
-    getTerrainYAt: null, getBridgeYAt: null, getCatchNetYAt: null, getActiveBarrier: null,
+    getTerrainYAt: null, getBridgeYAt: null, getCatchNetYAt: null, getActiveBarrier: null, getWindForce: null,
     onLand: null, onFall: null, onHop: null, onCatchNetBounce: null, onRespawn: null,
     initialized: false
   };
@@ -65,6 +65,7 @@
     state.getBridgeYAt = host.getBridgeYAt;
     state.getCatchNetYAt = host.getCatchNetYAt || null;
     state.getActiveBarrier = host.getActiveBarrier || null;
+    state.getWindForce = host.getWindForce || null;
     state.onLand = host.onLand || null;
     state.onFall = host.onFall || null;
     state.onHop = host.onHop || null;
@@ -242,8 +243,10 @@
 
   function checkFall() {
     if (state.isDead) return;
+    const wind = state.getWindForce ? state.getWindForce() : null;
+    const isStrongHeadwind = Boolean(wind && wind.enabled && !wind.isSafeWindow && wind.accelX < -120);
     if (state.y - state.radius > PHYSICS.FALL_KILL_Y) {
-      triggerFall("fall", "Fell out of bounds");
+      triggerFall(isStrongHeadwind ? "wind" : "fall", isStrongHeadwind ? "Crosswind gale pushed marble out of bounds!" : "Fell out of bounds");
       return;
     }
     if (state.getActiveBarrier) {
@@ -258,7 +261,7 @@
       for (let i = 0; i < level.hazards.length; i += 1) {
         const hz = level.hazards[i];
         if (state.x >= hz.x1 && state.x <= hz.x2 && state.y + state.radius >= hz.killY) {
-          triggerFall("hazard", hz.label || "Hazard");
+          triggerFall(isStrongHeadwind ? "wind" : "hazard", hz.label || "Hazard");
           return;
         }
       }
@@ -338,6 +341,16 @@
       if (state.input.brake) state.autoRoll = false;
       state.vx += ax * h;
 
+      const wind = state.getWindForce ? state.getWindForce() : null;
+      const windActiveOnMarble = Boolean(
+        wind && wind.enabled && Math.abs(wind.accelX) > 0.1 &&
+        (state.autoRoll || state.input.left || state.input.right || !state.grounded || Math.abs(state.vx) > 2)
+      );
+      if (windActiveOnMarble) {
+        const airScale = state.grounded ? 0.92 : 1.35;
+        state.vx += wind.accelX * airScale * h;
+      }
+
       if (state.grounded) {
         const slopeAngle = sampleActiveSlopeAngle();
         state.vx += PHYSICS.GRAVITY * Math.sin(slopeAngle) * h;
@@ -347,11 +360,12 @@
         const decay = Math.exp(-frictionRate * h);
         state.vx *= surfaceRetention * decay;
 
-        if (state.autoRoll && !state.input.left && !state.input.brake && state.vx > 0 && state.vx < PHYSICS.AUTO_ROLL_MIN_CRUISE) {
+        const suppressCruiseForGale = Boolean(wind && wind.enabled && !wind.isSafeWindow && wind.accelX < -90);
+        if (state.autoRoll && !suppressCruiseForGale && !state.input.left && !state.input.brake && state.vx > 0 && state.vx < PHYSICS.AUTO_ROLL_MIN_CRUISE) {
           state.vx += (PHYSICS.AUTO_ROLL_MIN_CRUISE - state.vx) * Math.min(1, 2.2 * h);
         }
         if (state.input.brake) state.vx *= Math.exp(-PHYSICS.BRAKE_DAMPING * h);
-        if (Math.abs(state.vx) < PHYSICS.SETTLE_SPEED && ax === 0 && !state.autoRoll && !state.input.brake && Math.abs(slopeAngle) < 0.02) {
+        if (Math.abs(state.vx) < PHYSICS.SETTLE_SPEED && ax === 0 && !windActiveOnMarble && !state.autoRoll && !state.input.brake && Math.abs(slopeAngle) < 0.02) {
           state.vx = 0;
         }
       } else {
@@ -439,6 +453,22 @@
       ctx.beginPath();
       ctx.ellipse(cx, cy + r + 1.5, r * 0.95, r * 0.32, 0, 0, Math.PI * 2);
       ctx.fill(); ctx.restore();
+    }
+
+    const wind = state.getWindForce ? state.getWindForce() : null;
+    if (wind && wind.enabled && wind.speedMs >= 5.5 && !state.isDead) {
+      ctx.save();
+      ctx.strokeStyle = wind.isSafeWindow ? "rgba(110, 231, 183, 0.55)" : "rgba(248, 113, 113, 0.72)";
+      ctx.lineWidth = 1.6;
+      const wd = wind.direction || 1;
+      for (let i = -1; i <= 1; i += 1) {
+        const wy = cy + i * 7;
+        ctx.beginPath();
+        ctx.moveTo(cx - wd * (r + 3), wy);
+        ctx.lineTo(cx - wd * (r + 18 + Math.min(12, wind.speedMs)), wy);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     ctx.save();
