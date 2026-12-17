@@ -1,33 +1,43 @@
 /**
  * wind.js
  * -----------------------------------------------------------------------------
- * Phase 11: Dynamic Horizontal Crosswind System for Level 3 – Crosswind Challenge.
+ * Cable-Sheave Calibration Challenge — Phase 11 + 12
  *
- * Only activates when the active level defines `level.wind.enabled === true`.
- * Levels 1 and 2 remain completely calm (0 wind interference).
+ * Dynamic horizontal crosswind system. Activates only when `level.wind.enabled`.
+ * Levels without wind stay calm.
  *
- * Responsibilities:
- *  - Deterministic cyclical wind timeline (Safe Window -> Gust Warning -> Gale -> Subsiding)
- *  - Horizontal crosswind acceleration applied to the rolling marble
- *  - Suspended haul cable horizontal & vertical gust sway
- *  - Controlled bridge oscillation + dynamic wind-load offset (mitigated by SW1 Damper & stiffness)
- *  - Canvas wind direction vane, anemometer strength gauge, safe-window timing bar & gust streaks
+ * Phase 12 fixes:
+ *   • getWindMotion(bridge, idx)  — alias for getBridgeMotion (bridge.js hook)
+ *   • getWindForceAt(x)           — per-zone wind accel (marble.js hook)
+ *   • damper fallback             — reads InteractiveSwitches.isDamperOn() when
+ *                                    the host didn't provide one
+ *   • roundRect polyfill          — avoids ctx.roundRect crashes on older browsers
+ *   • safeWindow {period,duration,phase} support — LVL-04/05 wind configs
  */
 
 (function initializeWindSystem(globalScope) {
   "use strict";
 
-  function clamp(v, lo, hi) {
-    return Math.max(lo, Math.min(hi, v));
-  }
-
-  function lerp(a, b, t) {
-    return a + (b - a) * clamp(t, 0, 1);
-  }
-
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function lerp(a, b, t) { return a + (b - a) * clamp(t, 0, 1); }
   function smoothstep(t) {
     const x = clamp(t, 0, 1);
     return x * x * (3 - 2 * x);
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
   }
 
   const DEFAULT_CFG = Object.freeze({
@@ -51,16 +61,17 @@
     cfg: { ...DEFAULT_CFG },
     cycleTime: 0.3,
     elapsed: 0,
+    safeWindowPhase: 0,
     speedMs: 0,
     signedSpeedMs: 0,
-    direction: 1, // +1 East (tailwind right), -1 West (headwind left)
+    direction: 1,
     accelX: 0,
-    phaseKind: "CALM", // "SAFE" | "WARNING" | "GALE" | "SUBSIDING" | "CALM"
+    phaseKind: "CALM",
     phaseLabel: "CALM",
     isSafeWindow: true,
     windowRemaining: 0,
-    windowProgress: 0, // 0..1 of current phase
-    intensity: 0, // 0..1 normalized strength
+    windowProgress: 0,
+    intensity: 0,
     streaks: [],
     getLevel: null,
     getTerrainYAt: null,
@@ -89,17 +100,57 @@
     rebuild();
   }
 
+  /**
+   * Damper state resolver — checks the host hook first, then falls back to
+   * InteractiveSwitches.isDamperOn() so SW1 works even if the host didn't wire
+   * isDamperOn.
+   */
+  function damperIsOn() {
+    try {
+      if (state.isDamperOn) return Boolean(state.isDamperOn());
+      if (globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.isDamperOn) {
+        return Boolean(globalScope.InteractiveSwitches.isDamperOn());
+      }
+    } catch (_e) { /* ignore */ }
+    return false;
+  }
+
   function rebuild() {
     const level = state.getLevel ? state.getLevel() : null;
     const w = level && level.wind ? level.wind : null;
     state.enabled = Boolean(w && w.enabled);
-    state.cfg = w ? { ...DEFAULT_CFG, ...w } : { ...DEFAULT_CFG };
+
+    // Merge defaults with level config
+    const merged = w ? { ...DEFAULT_CFG, ...w } : { ...DEFAULT_CFG };
+
+    // Phase 12: support safeWindow: { period, duration, phase }
+    if (w && w.safeWindow && typeof w.safeWindow === "object") {
+      if (typeof w.safeWindow.period === "number") {
+        merged.cycleDuration = w.safeWindow.period;
+      }
+      if (typeof w.safeWindow.duration === "number") {
+        merged.safeWindowEnd = w.safeWindow.duration;
+      }
+      state.safeWindowPhase = typeof w.safeWindow.phase === "number" ? w.safeWindow.phase : 0;
+    } else {
+      state.safeWindowPhase = 0;
+    }
+
+    // Recompute derived timeline boundaries if not explicitly provided
+    const dur = Math.max(4, merged.cycleDuration || 14.0);
+    const safeEnd = clamp(merged.safeWindowEnd, 0.5, dur - 1);
+    if (typeof w === "object" && w) {
+      if (w.warningEnd == null) merged.warningEnd = safeEnd + 1.6;
+      if (w.galeEnd == null) merged.galeEnd = Math.min(dur - 1.0, merged.warningEnd + 4.8);
+    }
+
+    state.cfg = merged;
     reset();
   }
 
   function reset() {
-    // Start inside the opening SAFE WINDOW so player immediately sees a clear timing window
-    state.cycleTime = 0.25;
+    // Start inside the opening SAFE WINDOW so the player sees a clear timing window.
+    state.cycleTime = (state.safeWindowPhase + 0.25) % Math.max(4, state.cfg.cycleDuration || 14.0);
     state.elapsed = 0;
     if (!state.enabled) {
       state.speedMs = 0;
@@ -136,7 +187,6 @@
     let progress = 0;
 
     if (t < safeEnd) {
-      // Safe Eastward tailwind window
       const p = t / Math.max(0.1, safeEnd);
       const pulse = Math.sin(p * Math.PI);
       signedSpeed = c.safeSpeedMs + pulse * 0.9;
@@ -147,7 +197,6 @@
       remaining = safeEnd - t;
       progress = p;
     } else if (t < warnEnd) {
-      // Shifting warning before gale hits
       const p = (t - safeEnd) / Math.max(0.1, warnEnd - safeEnd);
       const s = smoothstep(p);
       signedSpeed = lerp(c.safeSpeedMs, -c.galePeakSpeedMs * 0.58, s);
@@ -158,7 +207,6 @@
       remaining = warnEnd - t;
       progress = p;
     } else if (t < galeEnd) {
-      // Heavy Westbound headwind gale
       const p = (t - warnEnd) / Math.max(0.1, galeEnd - warnEnd);
       const wave = Math.sin(p * Math.PI);
       const gustRipple = 0.88 + 0.12 * Math.sin(state.elapsed * 5.2);
@@ -170,7 +218,6 @@
       remaining = galeEnd - t;
       progress = p;
     } else {
-      // Subsiding back into Safe Window
       const p = (t - galeEnd) / Math.max(0.1, dur - galeEnd);
       const s = smoothstep(p);
       signedSpeed = lerp(-c.galePeakSpeedMs * 0.62, c.safeSpeedMs, s);
@@ -214,7 +261,7 @@
 
   function getCableSwayOffset(spanIndex) {
     if (!state.enabled) return { dx: 0, dy: 0 };
-    const damperMul = state.isDamperOn && state.isDamperOn() ? 0.22 : 1.0;
+    const damperMul = damperIsOn() ? 0.22 : 1.0;
     const amp = (state.cfg.cableSwayAmplitude || 24) * state.intensity * damperMul;
     const flutter = Math.sin(state.elapsed * 3.1 + (spanIndex || 0) * 1.15);
     const bounce = Math.cos(state.elapsed * 4.4 + (spanIndex || 0) * 0.9);
@@ -227,7 +274,7 @@
     if (!state.enabled) {
       return { swayX: 0, swayY: 0, windLoadMm: 0 };
     }
-    const damperMul = state.isDamperOn && state.isDamperOn() ? 0.16 : 1.0;
+    const damperMul = damperIsOn() ? 0.16 : 1.0;
     const stiff = bridge && typeof bridge.stiffness === "number" ? bridge.stiffness : 0.45;
     const stiffResist = clamp(1.28 - stiff * 0.72, 0.38, 1.1);
     const scale = state.intensity * damperMul * stiffResist;
@@ -239,7 +286,6 @@
     const swayX = state.direction * ampX * (0.55 + 0.45 * Math.sin(state.elapsed * 2.8 + phase));
     const swayY = ampY * Math.sin(state.elapsed * 3.3 + phase);
 
-    // Changing wind shifts effective deck load slightly during gusts; Safe Window & Damper stabilize it
     let windLoadMm = 0;
     if (!state.isSafeWindow) {
       const loadMag = clamp((state.intensity - 0.25) / 0.75, 0, 1) * 0.42 * damperMul * stiffResist;
@@ -251,9 +297,46 @@
     return { swayX, swayY, windLoadMm };
   }
 
+  // ---------------------------------------------------------------------------
+  // Phase 12: getWindMotion — alias for getBridgeMotion
+  // bridge.js calls `host.getWindMotion(b, idx)` and the host hook delegates to
+  // `WindSystem.getWindMotion`. Without this alias, bridges never sway.
+  // ---------------------------------------------------------------------------
+  function getWindMotion(bridge, index) {
+    return getBridgeMotion(bridge, index);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 12: getWindForceAt(x) — per-zone wind acceleration for marble.js.
+  // Reads `level.wind.zones` (array of { x1, x2, accelX }) and returns the
+  // zone's accelX (scaled by safe-window and damper), or the global accelX
+  // when no zone matches.
+  // ---------------------------------------------------------------------------
+  function getWindForceAt(x) {
+    if (!state.enabled) return 0;
+    const level = state.getLevel ? state.getLevel() : null;
+    const w = level && level.wind ? level.wind : null;
+    const damperMul = damperIsOn() ? 0.35 : 1.0;
+    const safeMul = state.isSafeWindow ? 0.25 : 1.0;
+
+    if (w && Array.isArray(w.zones)) {
+      for (let i = 0; i < w.zones.length; i += 1) {
+        const z = w.zones[i];
+        if (typeof x === "number" && x >= z.x1 && x <= z.x2) {
+          const zoneAccel = typeof z.accelX === "number" ? z.accelX : state.accelX;
+          return zoneAccel * safeMul * damperMul;
+        }
+      }
+    }
+    return state.accelX * safeMul * damperMul;
+  }
+
   function getWindForce() {
     if (!state.enabled) {
-      return { enabled: false, accelX: 0, speedMs: 0, signedSpeedMs: 0, direction: 1, isSafeWindow: true };
+      return {
+        enabled: false, accelX: 0, speedMs: 0, signedSpeedMs: 0,
+        direction: 1, isSafeWindow: true
+      };
     }
     return {
       enabled: true,
@@ -267,9 +350,7 @@
     };
   }
 
-  function isActive() {
-    return state.enabled;
-  }
+  function isActive() { return state.enabled; }
 
   function getState() {
     return {
@@ -289,6 +370,9 @@
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Rendering
+  // ---------------------------------------------------------------------------
   function renderWindStreaks(ctx) {
     if (!state.enabled) return;
     const vis = clamp(0.18 + state.intensity * 0.82, 0.18, 1);
@@ -317,14 +401,13 @@
 
   function renderWindVaneMast(ctx) {
     if (!state.enabled) return;
-    const x = 132;
+    const x = 62;
     const groundY = state.getTerrainYAt ? state.getTerrainYAt(x) : 422;
-    const topY = groundY - 76;
-
-    const accent = state.isSafeWindow ? "#10b981" : state.phaseKind === "GALE" ? "#ef4444" : "#f59e0b";
+    const topY = groundY - 88;
+    const accent = state.isSafeWindow ? "#10b981"
+      : state.phaseKind === "GALE" ? "#ef4444" : "#f59e0b";
 
     ctx.save();
-    // Steel weather mast behind Base approach
     ctx.strokeStyle = "#475569";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -332,7 +415,6 @@
     ctx.lineTo(x, topY);
     ctx.stroke();
 
-    // Windsock fluttering in real wind direction & strength
     const dir = state.direction;
     const droop = lerp(18, 2, state.intensity);
     const sockLen = 28 + state.intensity * 16;
@@ -350,7 +432,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // Rotating anemometer / directional vane at tip
     ctx.translate(x, topY);
     ctx.fillStyle = "#e2e8f0";
     ctx.beginPath();
@@ -370,32 +451,28 @@
 
   function renderCanvasWindBanner(ctx) {
     if (!state.enabled) return;
-    const accent = state.isSafeWindow ? "#10b981" : state.phaseKind === "GALE" ? "#ef4444" : "#f59e0b";
+    const accent = state.isSafeWindow ? "#10b981"
+      : state.phaseKind === "GALE" ? "#ef4444" : "#f59e0b";
     const bgTint = state.isSafeWindow
       ? "rgba(16, 185, 129, 0.16)"
       : state.phaseKind === "GALE"
       ? "rgba(239, 68, 68, 0.2)"
       : "rgba(245, 158, 11, 0.16)";
 
-    const bx = 264;
-    const by = 112;
-    const bw = 278;
-    const bh = 44;
+    const bx = 264, by = 112, bw = 278, bh = 44;
 
     ctx.save();
     ctx.fillStyle = "rgba(9, 17, 29, 0.90)";
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, bw, bh, 8);
+    // Phase 12: roundRect polyfill (ctx.roundRect is missing on older browsers)
+    roundRectPath(ctx, bx, by, bw, bh, 8);
     ctx.fill();
     ctx.fillStyle = bgTint;
     ctx.fill();
     ctx.stroke();
 
-    // Rotating direction arrow dial on left
-    const cx = bx + 24;
-    const cy = by + 22;
+    const cx = bx + 24, cy = by + 22;
     ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
     ctx.beginPath();
     ctx.arc(cx, cy, 15, 0, Math.PI * 2);
@@ -415,7 +492,6 @@
     ctx.lineTo(cx + dir * 3, cy + 5);
     ctx.stroke();
 
-    // Direction & Speed Text
     const dirName = dir >= 0 ? "EAST TAILWIND →" : "← WEST HEADWIND";
     ctx.fillStyle = "#f8fafc";
     ctx.font = "700 10.5px 'Consolas', monospace";
@@ -423,7 +499,6 @@
     ctx.textBaseline = "middle";
     ctx.fillText(`${dirName} · ${state.speedMs.toFixed(1)} m/s`, bx + 46, by + 13);
 
-    // Phase Status & Safe Window Countdown
     ctx.fillStyle = accent;
     ctx.font = "800 10px 'Consolas', monospace";
     const timingStr = state.isSafeWindow
@@ -431,7 +506,6 @@
       : `${state.phaseLabel} (${state.windowRemaining.toFixed(1)}s)`;
     ctx.fillText(timingStr, bx + 46, by + 28);
 
-    // 5-Bar Beaufort Wind Strength Indicator on right
     const barsX = bx + bw - 48;
     const barsY = by + 30;
     const filledBars = Math.max(1, Math.round(state.intensity * 5));
@@ -441,7 +515,6 @@
       ctx.fillRect(barsX + i * 7.5, barsY - h, 5, h);
     }
 
-    // Window progress bar along bottom edge
     const barW = (bw - 12) * clamp(1 - state.windowProgress, 0, 1);
     ctx.fillStyle = "rgba(148, 163, 184, 0.2)";
     ctx.fillRect(bx + 6, by + bh - 5, bw - 12, 2.5);
@@ -458,6 +531,9 @@
     if (isGameplay) renderCanvasWindBanner(ctx);
   }
 
+  // ---------------------------------------------------------------------------
+  // Export — all Phase-11 + Phase-12 hooks
+  // ---------------------------------------------------------------------------
   globalScope.WindSystem = {
     attach,
     rebuild,
@@ -467,7 +543,12 @@
     isActive,
     getState,
     getWindForce,
-    getCableSwayOffset,
-    getBridgeMotion
+    getWindForceAt,
+    getWindMotion,
+    getBridgeMotion,
+    getCableSwayOffset
   };
+
+  // Alias for any Phase-12 consumer that reads `window.Wind`
+  if (!globalScope.Wind) globalScope.Wind = globalScope.WindSystem;
 })(window);

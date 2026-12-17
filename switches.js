@@ -1,16 +1,18 @@
 /**
  * switches.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Phase 8: Interactive Switches & Release Gate
+ * Cable-Sheave Calibration Challenge — Phase 8 + 12
  *
- * Provides per-level physical switches on the canvas plus keyboard/mouse
- * click & drag operation:
- *   - SW1 ("DAMPER"):  Reduces bridge & platform wind sway and speeds stability recovery
- *   - SW2 ("LASER"):   Projects live precision alignment laser guides & deltas on canvas
- *   - SW3 ("NET"):     Engages an under-bridge safety catch-net that rebounds falling marbles
+ * Phase 8 : physical switches (SW1 damper / SW2 laser / SW3 catch net) +
+ *           physical Marble Release Gate + catch-net rendering + drag/toggle.
+ * Phase 12: per-mirror 45° rotation via switches. Each mirror is bound to its
+ *           own switch (`kind: "mirror"`, `mirrorId: "MP1"`). When a mirror
+ *           switch toggles, `MirrorSystem.rotateBySwitch(sw.id)` is called —
+ *           rotating EXACTLY that mirror by +45°.
  *
- * Also manages the physical Marble Release Gate lever near the spawn pad so
- * players can click/hover/highlight the gate directly in the game world.
+ * SINGLE IIFE. The stripped Phase-12 stub IIFE has been removed.
+ * Exposes BOTH `window.InteractiveSwitches` (Phase-8 API) and
+ * `window.Switches` (alias) so all consumers work unchanged.
  */
 
 (function initializeInteractiveSwitches(globalScope) {
@@ -21,40 +23,28 @@
     HIT_RADIUS: 30,
     POST_HEIGHT: 34,
     LEVER_LEN: 20,
-    GATE_HIT_RADIUS: 28,
+    GATE_HIT_RADIUS: 26,
     DRAG_SNAP_PX: 10
   });
 
   const SWITCH_DEFS = Object.freeze([
     {
-      id: "SW1",
-      code: "SW1",
-      kind: "damper",
-      name: "Sway Damper",
-      shortLabel: "DAMPER",
+      id: "SW1", code: "SW1", kind: "damper",
+      name: "Sway Damper", shortLabel: "DAMPER",
       description: "Reduces bridge & platform wind sway by 85%",
-      onColor: "#10b981",
-      offColor: "#64748b"
+      onColor: "#10b981", offColor: "#64748b"
     },
     {
-      id: "SW2",
-      code: "SW2",
-      kind: "laser",
-      name: "Guide Laser",
-      shortLabel: "LASER",
+      id: "SW2", code: "SW2", kind: "laser",
+      name: "Guide Laser", shortLabel: "LASER",
       description: "Projects alignment laser guides & numeric deltas",
-      onColor: "#38bdf8",
-      offColor: "#64748b"
+      onColor: "#38bdf8", offColor: "#64748b"
     },
     {
-      id: "SW3",
-      code: "SW3",
-      kind: "net",
-      name: "Catch Net",
-      shortLabel: "CATCH NET",
+      id: "SW3", code: "SW3", kind: "net",
+      name: "Catch Net", shortLabel: "CATCH NET",
       description: "Activates safety catch-net beneath bridge spans",
-      onColor: "#f59e0b",
-      offColor: "#64748b"
+      onColor: "#f59e0b", offColor: "#64748b"
     }
   ]);
 
@@ -67,7 +57,7 @@
       index: -1,
       startX: 0,
       moved: false,
-      previewTilt: 0 // -1 (OFF) .. +1 (ON)
+      previewTilt: 0
     },
     releaseGate: {
       x: 196,
@@ -82,9 +72,7 @@
     initialized: false
   };
 
-  function clamp(v, lo, hi) {
-    return Math.max(lo, Math.min(hi, v));
-  }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
   function attach(host) {
     state.getLevel = host && host.getLevel ? host.getLevel : null;
@@ -94,6 +82,9 @@
     rebuild();
   }
 
+  // ---------------------------------------------------------------------------
+  // Layout helpers
+  // ---------------------------------------------------------------------------
   function collectBlockedXs(level) {
     const blocked = [];
     if (!level) return blocked;
@@ -101,23 +92,24 @@
       if (level.stations.base) blocked.push({ x: level.stations.base.x, pad: level.stations.base.width * 0.5 + 24 });
       if (level.stations.summit) blocked.push({ x: level.stations.summit.x, pad: level.stations.summit.width * 0.5 + 24 });
     }
-    (level.towers || []).forEach((t) => blocked.push({ x: t.x, pad: 46 }));
+    (level.towers || []).forEach((t) => blocked.push({ x: t.x, pad: 34 }));
     (level.bridges || []).forEach((b) => {
-      blocked.push({ x: b.x1, pad: 44 });
-      blocked.push({ x: b.x2, pad: 44 });
+      const cx = (b.x1 + b.x2) * 0.5;
+      const halfSpan = Math.abs(b.x2 - b.x1) * 0.5;
+      blocked.push({ x: cx, pad: halfSpan + 24 });
+    });
+    (level.hazards || []).forEach((h) => {
+      const cx = (h.x1 + h.x2) * 0.5;
+      const halfSpan = Math.abs(h.x2 - h.x1) * 0.5;
+      blocked.push({ x: cx, pad: halfSpan + 16 });
     });
     (level.sceneryProps || []).forEach((p) => {
-      if (p.collidable || p.kind === "chalet") blocked.push({ x: p.x, pad: 30 });
+      if (p.collidable || p.kind === "chalet") blocked.push({ x: p.x, pad: 28 });
     });
-    if (level.destination) {
-      blocked.push({ x: level.destination.x, pad: 64 });
-    }
-    if (level.opticalBarrier) {
-      blocked.push({ x: level.opticalBarrier.x, pad: 38 });
-    }
-    if (level.laserEmitter) {
-      blocked.push({ x: level.laserEmitter.x, pad: 28 });
-    }
+    if (level.destination) blocked.push({ x: level.destination.x, pad: 58 });
+    if (level.opticalBarrier) blocked.push({ x: level.opticalBarrier.x, pad: 30 });
+    if (level.laserEmitter) blocked.push({ x: level.laserEmitter.x, pad: 24 });
+    (level.mirrors || []).forEach((m) => blocked.push({ x: m.x, pad: 44 }));
     return blocked;
   }
 
@@ -132,7 +124,6 @@
       }
       return true;
     };
-
     if (isClear(preferredX)) return preferredX;
     for (let offset = 12; offset <= 420; offset += 12) {
       if (isClear(preferredX + offset)) return preferredX + offset;
@@ -141,12 +132,65 @@
     return clamp(preferredX, minX, maxX);
   }
 
+  // ---------------------------------------------------------------------------
+  // Phase 12: switch definition resolution
+  //   • level.switches present          → use it (LVL-02 mirror switches)
+  //   • level.mirrors present, no switches → auto-generate per-mirror switches (LVL-04)
+  //   • neither                          → SWITCH_DEFS (LVL-01/03/05)
+  // ---------------------------------------------------------------------------
+  function resolveSwitchDefs(level) {
+    if (Array.isArray(level.switches) && level.switches.length > 0) {
+      return level.switches.map((s, i) => ({
+        id: s.id || `SW${i + 1}`,
+        code: s.code || s.id || `SW${i + 1}`,
+        kind: s.kind || (s.mirrorId ? "mirror" : "toggle"),
+        name: s.name || `Switch ${i + 1}`,
+        shortLabel: s.shortLabel || s.id || `SW${i + 1}`,
+        description: s.description || "",
+        mirrorId: s.mirrorId || null,
+        rotateStepDeg: s.rotateStepDeg || 45,
+        preferredX: s.preferredX,
+        onColor: s.onColor || "#a78bfa",
+        offColor: s.offColor || "#64748b"
+      }));
+    }
+    if (Array.isArray(level.mirrors) && level.mirrors.length > 0) {
+      const runtimeMirrors = globalScope.MirrorSystem && globalScope.MirrorSystem.getMirrors
+        ? globalScope.MirrorSystem.getMirrors()
+        : level.mirrors;
+      return runtimeMirrors.map((mp, i) => {
+        const swId = mp.switchId || `SW${i + 1}`;
+        return {
+          id: swId,
+          code: swId,
+          kind: "mirror",
+          name: `Mirror ${mp.id}`,
+          shortLabel: mp.id,
+          description: `Rotates ${mp.id} +45° per toggle`,
+          mirrorId: mp.id,
+          rotateStepDeg: 45,
+          preferredX: mp.x,
+          onColor: "#a78bfa",
+          offColor: "#64748b"
+        };
+      });
+    }
+    return SWITCH_DEFS.map((d) => ({
+      id: d.id, code: d.code, kind: d.kind,
+      name: d.name, shortLabel: d.shortLabel,
+      description: d.description,
+      mirrorId: null, rotateStepDeg: 45,
+      preferredX: undefined,
+      onColor: d.onColor, offColor: d.offColor
+    }));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rebuild / reset
+  // ---------------------------------------------------------------------------
   function rebuild() {
     const level = state.getLevel ? state.getLevel() : null;
-    if (!level) {
-      state.switches = [];
-      return;
-    }
+    if (!level) { state.switches = []; return; }
 
     const blocked = collectBlockedXs(level);
     const takenXs = [];
@@ -157,7 +201,6 @@
       ? level.stations.summit.x - level.stations.summit.width * 0.5
       : 1100;
 
-    // Position the physical Marble Release Gate near the base approach
     const gateX = clamp(baseRight + 32, 170, 240);
     const gateGroundY = state.getTerrainYAt ? state.getTerrainYAt(gateX) : 545;
     state.releaseGate.x = gateX;
@@ -167,9 +210,7 @@
     state.releaseGate.openAnim = 0;
     takenXs.push(gateX);
 
-    const defs = Array.isArray(level.switches) && level.switches.length > 0
-      ? level.switches
-      : SWITCH_DEFS;
+    const defs = resolveSwitchDefs(level);
 
     const firstBridge = (level.bridges && level.bridges[0]) || null;
     const lastBridge = (level.bridges && level.bridges[level.bridges.length - 1]) || firstBridge;
@@ -180,16 +221,17 @@
     ];
 
     state.switches = defs.map((def, idx) => {
-      const targetX = typeof def.preferredX === "number" ? def.preferredX : preferredXs[idx % preferredXs.length];
+      const targetX = typeof def.preferredX === "number"
+        ? def.preferredX
+        : preferredXs[idx % preferredXs.length];
       const x = findClearX(targetX, blocked, gateX + 42, summitLeft - 38, takenXs);
       takenXs.push(x);
       const groundY = state.getTerrainYAt ? state.getTerrainYAt(x) : 540;
-      // Keep switch housings well above the bottom dock strip (y <= 532 in 720p)
       const y = Math.min(groundY - CFG.POST_HEIGHT, 526);
       return {
         id: def.id || `SW${idx + 1}`,
         code: def.code || def.id || `SW${idx + 1}`,
-        kind: def.kind || "damper",
+        kind: def.kind || "toggle",
         name: def.name || `Switch ${idx + 1}`,
         shortLabel: def.shortLabel || def.id || `SW${idx + 1}`,
         description: def.description || "",
@@ -198,12 +240,10 @@
         onColor: def.onColor || "#38bdf8",
         offColor: def.offColor || "#64748b",
         index: idx,
-        x,
-        groundY,
-        y,
+        x, groundY, y,
         isOn: false,
         toggleCount: 0,
-        animTilt: -1, // -1 (OFF) to +1 (ON)
+        animTilt: -1,
         pulseTime: 0
       };
     });
@@ -225,10 +265,14 @@
     cancelDrag();
   }
 
+  // ---------------------------------------------------------------------------
+  // Lookup / selection
+  // ---------------------------------------------------------------------------
   function findSwitch(idOrIndex) {
     if (typeof idOrIndex === "number") return state.switches[idOrIndex] || null;
     return (
       state.switches.find((sw) => sw.id === idOrIndex) ||
+      state.switches.find((sw) => sw.mirrorId === idOrIndex) ||
       state.switches.find((sw) => sw.kind === idOrIndex) ||
       null
     );
@@ -240,12 +284,17 @@
     return state.switches[state.selectedIndex];
   }
 
+  function cycleSwitch() { return selectSwitch(1); }
+
   function selectSwitchByIndex(index) {
     if (index < 0 || index >= state.switches.length) return null;
     state.selectedIndex = index;
     return state.switches[index];
   }
 
+  // ---------------------------------------------------------------------------
+  // Toggle — Phase 12: mirror switches rotate their bound mirror by +45°
+  // ---------------------------------------------------------------------------
   function setSwitchState(idOrIndex, nextOn) {
     const sw = findSwitch(idOrIndex);
     if (!sw) return null;
@@ -254,10 +303,14 @@
     sw.isOn = boolNext;
     sw.toggleCount += 1;
     sw.pulseTime = 0.4;
+
+    // Phase 12: mirror rotation
+    if (sw.kind === "mirror" && globalScope.MirrorSystem && globalScope.MirrorSystem.rotateBySwitch) {
+      try { globalScope.MirrorSystem.rotateBySwitch(sw.id); } catch (_e) {}
+    }
+
     if (state.onToggle) {
-      try {
-        state.onToggle(sw);
-      } catch (_e) { /* ignore host errors */ }
+      try { state.onToggle(sw); } catch (_e) {}
     }
     return sw;
   }
@@ -274,25 +327,33 @@
     return toggleSwitch(state.selectedIndex);
   }
 
+  function isOn(id) {
+    const sw = findSwitch(id);
+    return Boolean(sw && sw.isOn);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hit testing
+  // ---------------------------------------------------------------------------
   function hitTest(x, y) {
     let bestIdx = -1;
     let bestDist = CFG.HIT_RADIUS;
     state.switches.forEach((sw, idx) => {
       const d = Math.hypot(x - sw.x, y - sw.y);
-      if (d <= bestDist) {
-        bestDist = d;
-        bestIdx = idx;
-      }
+      if (d <= bestDist) { bestDist = d; bestIdx = idx; }
     });
     return bestIdx;
   }
 
   function hitTestReleaseGate(x, y) {
     const gx = state.releaseGate.x;
-    const gy = state.releaseGate.y - 24;
+    const gy = state.releaseGate.y - 13; // pedestal center (gy-26 .. gy)
     return Math.hypot(x - gx, y - gy) <= CFG.GATE_HIT_RADIUS;
   }
 
+  // ---------------------------------------------------------------------------
+  // Drag
+  // ---------------------------------------------------------------------------
   function beginDrag(index, x) {
     const sw = state.switches[index];
     if (!sw) return;
@@ -321,13 +382,9 @@
     const tilt = state.drag.previewTilt;
     cancelDrag();
     if (!sw) return null;
-    if (!moved) {
-      return toggleSwitch(sw.index);
-    }
+    if (!moved) return toggleSwitch(sw.index);
     const targetOn = tilt >= 0;
-    if (targetOn !== sw.isOn) {
-      return setSwitchState(sw.index, targetOn);
-    }
+    if (targetOn !== sw.isOn) return setSwitchState(sw.index, targetOn);
     return sw;
   }
 
@@ -337,10 +394,11 @@
     state.drag.moved = false;
   }
 
-  function triggerGateDenied() {
-    state.releaseGate.denyPulse = 0.55;
-  }
+  function triggerGateDenied() { state.releaseGate.denyPulse = 0.55; }
 
+  // ---------------------------------------------------------------------------
+  // Update
+  // ---------------------------------------------------------------------------
   function update(dt, opts) {
     if (!state.initialized) return;
     if (!isFinite(dt) || dt <= 0) return;
@@ -361,21 +419,25 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Semantic accessors
+  // ---------------------------------------------------------------------------
   function isDamperOn() {
     const sw = state.switches.find((s) => s.kind === "damper");
     return Boolean(sw && sw.isOn);
   }
-
   function isLaserGuideOn() {
     const sw = state.switches.find((s) => s.kind === "laser");
     return Boolean(sw && sw.isOn);
   }
-
   function isCatchNetOn() {
     const sw = state.switches.find((s) => s.kind === "net");
     return Boolean(sw && sw.isOn);
   }
 
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
   function render(ctx, isGameplay, interactionState) {
     if (!state.initialized) return;
 
@@ -386,24 +448,25 @@
     const marbleReleased = Boolean(interactionState && interactionState.marbleReleased);
     const tutorialMarble = Boolean(interactionState && interactionState.tutorialHighlight === "marble");
 
-    // 1. Render Catch Net if SW3 is ON
     if (isGameplay && isCatchNetOn() && state.getLevel) {
       const level = state.getLevel();
-      if (level && Array.isArray(level.bridges)) {
-        renderCatchNets(ctx, level.bridges);
-      }
+      if (level && Array.isArray(level.bridges)) renderCatchNets(ctx, level.bridges);
     }
 
-    // 2. Render physical Marble Release Gate near Base Station
     if (isGameplay) {
       const gateHovered = Boolean(hoverTarget && hoverTarget.type === "release-gate");
       renderReleaseGate(ctx, gateHovered, canRelease, calibrationReady, marbleReleased, tutorialMarble);
     }
 
-    // 3. Render interactive switches (SW1..SW3)
     state.switches.forEach((sw, idx) => {
-      const isHovered = isGameplay && ((hoverTarget && hoverTarget.type === "switch" && hoverTarget.index === idx) || state.hoveredIndex === idx);
-      const isDragging = isGameplay && ((activeDrag && activeDrag.type === "switch" && activeDrag.index === idx) || (state.drag.active && state.drag.index === idx));
+      const isHovered = isGameplay && (
+        (hoverTarget && hoverTarget.type === "switch" && hoverTarget.index === idx) ||
+        state.hoveredIndex === idx
+      );
+      const isDragging = isGameplay && (
+        (activeDrag && activeDrag.type === "switch" && activeDrag.index === idx) ||
+        (state.drag.active && state.drag.index === idx)
+      );
       const isSelected = isGameplay && idx === state.selectedIndex;
       renderSwitchUnit(ctx, sw, isGameplay, isHovered, isDragging, isSelected);
     });
@@ -417,7 +480,6 @@
       const midY = (netY1 + netY2) * 0.5 + (b.sag || 0) + 12;
 
       ctx.save();
-      // Safety net glow band
       ctx.strokeStyle = "rgba(245, 158, 11, 0.35)";
       ctx.lineWidth = 7;
       ctx.beginPath();
@@ -425,7 +487,6 @@
       ctx.quadraticCurveTo(midX, midY, b.x2 + 8, netY2);
       ctx.stroke();
 
-      // Main net cable
       ctx.strokeStyle = "#fbbf24";
       ctx.lineWidth = 2;
       ctx.setLineDash([7, 5]);
@@ -435,7 +496,6 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Anchor pylons
       ctx.fillStyle = "#f59e0b";
       ctx.fillRect(b.x1 - 11, netY1 - 6, 6, 14);
       ctx.fillRect(b.x2 + 5, netY2 - 6, 6, 14);
@@ -449,25 +509,19 @@
     const open = state.releaseGate.openAnim;
     const pulse = state.releaseGate.denyPulse;
 
-    const statusColor = marbleReleased
-      ? "#38bdf8"
-      : pulse > 0
-      ? "#ef4444"
-      : canRelease
-      ? "#10b981"
-      : calibrationReady
-      ? "#38bdf8"
+    const statusColor = marbleReleased ? "#38bdf8"
+      : pulse > 0 ? "#ef4444"
+      : canRelease ? "#10b981"
+      : calibrationReady ? "#38bdf8"
       : "#f59e0b";
 
     ctx.save();
-    // Base pedestal
     ctx.fillStyle = "#1e293b";
     ctx.strokeStyle = hovered ? "#38bdf8" : statusColor;
     ctx.lineWidth = hovered ? 2.2 : 1.5;
     ctx.fillRect(gx - 10, gy - 26, 20, 26);
     ctx.strokeRect(gx - 10, gy - 26, 20, 26);
 
-    // Gate arm (rotates up when open)
     ctx.save();
     ctx.translate(gx, gy - 22);
     ctx.rotate(-open * (Math.PI * 0.44));
@@ -478,37 +532,30 @@
     ctx.moveTo(0, 0);
     ctx.lineTo(0, -24);
     ctx.stroke();
-
     ctx.fillStyle = statusColor;
     ctx.beginPath();
     ctx.arc(0, -24, 5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Status LED
     ctx.fillStyle = statusColor;
     ctx.beginPath();
     ctx.arc(gx, gy - 12, 3.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Hover / readiness ring
     if (hovered || canRelease || pulse > 0 || (tutorialPulse && !marbleReleased)) {
       ctx.strokeStyle = hovered ? "#38bdf8" : statusColor;
       ctx.lineWidth = hovered || (tutorialPulse && !marbleReleased) ? 2.4 : 1.5;
       ctx.globalAlpha = hovered ? 0.95 : 0.72;
       ctx.beginPath();
-      ctx.arc(gx, gy - 24, hovered ? 28 : 24, 0, Math.PI * 2);
+      ctx.arc(gx, gy - 13, hovered ? 26 : 22, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
-    // Compact label chip
-    const tag = marbleReleased
-      ? "GATE OPEN"
-      : canRelease
-      ? "RELEASE [G]"
-      : calibrationReady
-      ? "COMMIT [K]"
+    const tag = marbleReleased ? "GATE OPEN"
+      : canRelease ? "RELEASE [G]"
+      : calibrationReady ? "COMMIT [K]"
       : "GATE LOCKED";
     ctx.font = "700 9.5px 'Consolas', monospace";
     const w = ctx.measureText(tag).width + 12;
@@ -529,11 +576,9 @@
     const color = sw.isOn ? sw.onColor : sw.offColor;
 
     ctx.save();
-    // Steel mounting post
     ctx.fillStyle = "#334155";
     ctx.fillRect(sw.x - 4, sw.y + 8, 8, sw.groundY - (sw.y + 8));
 
-    // Switch box housing
     ctx.fillStyle = "#0f1e30";
     ctx.strokeStyle = isDragging ? "#fbbf24" : isHovered ? "#38bdf8" : color;
     ctx.lineWidth = isDragging || isHovered ? 2.4 : 1.6;
@@ -541,7 +586,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // Lever arm tilted by animTilt (-1..+1)
     const angle = sw.animTilt * 0.58;
     ctx.save();
     ctx.translate(sw.x, sw.y + 3);
@@ -553,21 +597,18 @@
     ctx.moveTo(0, 0);
     ctx.lineTo(0, -CFG.LEVER_LEN);
     ctx.stroke();
-
     ctx.fillStyle = sw.isOn ? sw.onColor : "#e2e8f0";
     ctx.beginPath();
     ctx.arc(0, -CFG.LEVER_LEN, 4.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Indicator LED dot
     ctx.fillStyle = sw.isOn ? sw.onColor : "#475569";
     ctx.beginPath();
     ctx.arc(sw.x, sw.y + 5, 3, 0, Math.PI * 2);
     ctx.fill();
 
     if (isGameplay) {
-      // Selection / Hover / Drag highlight ring
       if (isDragging || isHovered || isSelected || sw.pulseTime > 0) {
         const ringColor = isDragging ? "#fbbf24" : isHovered ? "#38bdf8" : color;
         const r = isHovered || isDragging ? 26 : 22;
@@ -580,13 +621,14 @@
         ctx.setLineDash([]);
       }
 
-      // Label above switch
       let tag = `${sw.code} ${sw.isOn ? "ON" : "OFF"}`;
       let borderCol = isHovered || isSelected ? "#38bdf8" : color;
       if (sw.kind === "mirror" && globalScope.MirrorSystem) {
-        const mp = globalScope.MirrorSystem.findBySwitch(sw.id);
+        const mp = globalScope.MirrorSystem.findBySwitch
+          ? globalScope.MirrorSystem.findBySwitch(sw.id) : null;
         if (mp) {
-          const aligned = globalScope.MirrorSystem.isMirrorPlaneAligned(mp);
+          const aligned = globalScope.MirrorSystem.isMirrorPlaneAligned
+            ? globalScope.MirrorSystem.isMirrorPlaneAligned(mp) : false;
           tag = `${sw.code}·${mp.angleDeg}°${aligned ? " ✓" : ""}`;
           if (aligned && !isHovered && !isSelected) borderCol = "#10b981";
         }
@@ -623,7 +665,10 @@
     ctx.closePath();
   }
 
-  globalScope.InteractiveSwitches = {
+  // ---------------------------------------------------------------------------
+  // Export — both InteractiveSwitches (Phase 8 API) and Switches (Phase 12 alias)
+  // ---------------------------------------------------------------------------
+  const api = {
     attach,
     rebuild,
     reset,
@@ -631,12 +676,17 @@
     render,
     getSwitches() { return state.switches; },
     getSelectedSwitch() { return state.switches[state.selectedIndex] || null; },
+    getSelected() { return state.switches[state.selectedIndex] || null; },
+    getAll() { return state.switches; },
     getSelectedIndex() { return state.selectedIndex; },
     getReleaseGate() { return state.releaseGate; },
     selectSwitch,
     selectSwitchByIndex,
+    cycleSwitch,
+    cycle(delta) { return selectSwitch(delta); },
     toggleSwitch,
     toggleSelected,
+    toggleByIndex(idx) { return toggleSwitch(idx); },
     setSwitchState,
     setHoveredIndex(idx) { state.hoveredIndex = idx; },
     hitTest,
@@ -650,6 +700,10 @@
     isDamperOn,
     isLaserGuideOn,
     isCatchNetOn,
+    isOn,
     CFG
   };
+
+  globalScope.InteractiveSwitches = api;
+  globalScope.Switches = api;
 })(window);

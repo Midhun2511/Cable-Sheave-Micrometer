@@ -1,18 +1,24 @@
 /**
  * mirrors.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Phase 10: Rotating Mirror Panels &
- * Optical Laser Relay System.
+ * Cable-Sheave Calibration Challenge — Phase 10 + Phase 12
  *
- * Each mirror panel connects to an interactive switch (SW1–SW3). Every switch
- * toggle rotates its connected mirror panel by EXACTLY +45 degrees, updating
- * the panel visually and recalculating real 2D ray-segment reflections from
- * the emitter toward the optical receiver sensor & barrier gate.
+ * Phase 10: rotating mirror panels + optical laser relay (emitter → mirrors →
+ *           receiver → barrier). Real 2D ray-segment reflections, 45° protractor
+ *           bezels, animated rotation, barrier open/close animation.
+ * Phase 12: per-mirror 45° switch rotation (each mirror has its own switchId),
+ *           `allMirrorsAligned()`, `countAligned()`, `getActiveBarrier()`.
+ *
+ * SINGLE IIFE. Exposes BOTH `window.MirrorSystem` (Phase 10 API) and
+ * `window.Mirrors` (Phase 12 alias) so all consumers work unchanged.
  */
 
 (function initializeMirrorSystem(globalScope) {
   "use strict";
 
+  // ---------------------------------------------------------------------------
+  // 1. Configuration
+  // ---------------------------------------------------------------------------
   const CFG = Object.freeze({
     PANEL_HALF_LEN: 27,
     BEZEL_RADIUS: 31,
@@ -23,6 +29,9 @@
     RECEIVER_RADIUS: 18
   });
 
+  // ---------------------------------------------------------------------------
+  // 2. State
+  // ---------------------------------------------------------------------------
   const state = {
     mirrors: [],
     emitter: null,
@@ -37,17 +46,42 @@
     initialized: false
   };
 
+  // ---------------------------------------------------------------------------
+  // 3. Helpers
+  // ---------------------------------------------------------------------------
   function normalizeDeg(deg) {
     return ((Math.round(deg) % 360) + 360) % 360;
   }
 
+  /**
+   * Plane alignment: two mirror angles are equivalent if they differ by 0 or
+   * 180 degrees (a mirror is a line, not an arrow). Normalized to [0, 180).
+   */
+  function normalizePlane(deg) {
+    let a = normalizeDeg(deg) % 180;
+    if (a < 0) a += 180;
+    return Math.round(a);
+  }
+
+  function isMirrorPlaneAligned(m) {
+    if (!m) return false;
+    return normalizePlane(m.angleDeg) === normalizePlane(m.targetAngleDeg);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Host wiring
+  // ---------------------------------------------------------------------------
   function attach(host) {
     state.getLevel = host && host.getLevel ? host.getLevel : null;
-    state.onOpticalStateChange = host && host.onOpticalStateChange ? host.onOpticalStateChange : null;
+    state.onOpticalStateChange = host && host.onOpticalStateChange
+      ? host.onOpticalStateChange : null;
     state.initialized = true;
     rebuild();
   }
 
+  // ---------------------------------------------------------------------------
+  // 5. Rebuild
+  // ---------------------------------------------------------------------------
   function rebuild() {
     const level = state.getLevel ? state.getLevel() : null;
     state.mirrors = [];
@@ -64,11 +98,30 @@
     }
 
     state.mirrors = level.mirrors.map((m, idx) => {
-      const startDeg = normalizeDeg(m.initialAngleDeg || 0);
+      const startDeg = normalizeDeg(
+        m.initialAngleDeg != null ? m.initialAngleDeg :
+        m.baseAngle != null ? m.baseAngle : 0
+      );
+      // Phase 12: each mirror gets its own switchId. If the level author
+      // assigned the same switchId to all mirrors (LVL-04 legacy), fall back
+      // to per-index SW1/SW2/SW3 so rotation is independent.
+      let switchId = m.switchId;
+      if (!switchId) switchId = `SW${idx + 1}`;
+      // Detect the "all share SW2" legacy case and split them.
+      if (Array.isArray(level.mirrors) &&
+          level.mirrors.length > 1 &&
+          level.mirrors.every((mm) => (mm.switchId || "SW2") === (m.switchId || "SW2")) &&
+          (m.switchId || "SW2") === "SW2") {
+        switchId = `SW${idx + 1}`;
+      }
+      const targetDeg = normalizeDeg(
+        m.targetAngleDeg != null ? m.targetAngleDeg :
+        m.targetDeg != null ? m.targetDeg : 45
+      );
       return {
         id: m.id || `MP${idx + 1}`,
         index: idx,
-        switchId: m.switchId || `SW${idx + 1}`,
+        switchId,
         label: m.label || `Mirror ${idx + 1}`,
         x: m.x,
         y: m.y,
@@ -76,9 +129,11 @@
         angleDeg: startDeg,
         totalAngleDeg: startDeg,
         visualAngleDeg: startDeg,
-        targetAngleDeg: normalizeDeg(m.targetAngleDeg != null ? m.targetAngleDeg : 45),
+        targetAngleDeg: targetDeg,
+        stepDeg: m.stepDeg || CFG.ROTATE_STEP_DEG,
         toggleCount: 0,
         isLit: false,
+        aligned: false,
         pulseTime: 0
       };
     });
@@ -104,6 +159,13 @@
 
     if (level.opticalBarrier) {
       state.barrier = { ...level.opticalBarrier };
+    } else if (level.barrier) {
+      state.barrier = {
+        id: level.barrier.id || "OPT-BARRIER",
+        x: level.barrier.x,
+        topY: level.barrier.topY,
+        bottomY: level.barrier.bottomY
+      };
     }
 
     traceOpticalBeam();
@@ -113,6 +175,9 @@
     rebuild();
   }
 
+  // ---------------------------------------------------------------------------
+  // 6. Lookup
+  // ---------------------------------------------------------------------------
   function findBySwitch(switchId) {
     return state.mirrors.find((m) => m.switchId === switchId) || null;
   }
@@ -121,18 +186,19 @@
     return state.mirrors.find((m) => m.id === id) || null;
   }
 
-  function isMirrorPlaneAligned(m) {
-    if (!m) return false;
-    return normalizeDeg(m.angleDeg) % 180 === normalizeDeg(m.targetAngleDeg) % 180;
-  }
-
+  // ---------------------------------------------------------------------------
+  // 7. Rotation
+  // ---------------------------------------------------------------------------
   /**
-   * Every switch toggle rotates its connected mirror panel by EXACTLY +45 degrees.
+   * Phase 12: rotate the mirror connected to `switchId` by `stepDeg` (default 45°).
+   * Only ONE mirror per switchId is rotated — never all of them — so MP1/MP2/MP3
+   * can reach 45°/90°/135° independently.
    */
   function rotateBySwitch(switchId, stepDeg) {
     const mirror = findBySwitch(switchId);
     if (!mirror) return null;
-    const step = typeof stepDeg === "number" && isFinite(stepDeg) ? stepDeg : CFG.ROTATE_STEP_DEG;
+    const step = typeof stepDeg === "number" && isFinite(stepDeg)
+      ? stepDeg : (mirror.stepDeg || CFG.ROTATE_STEP_DEG);
     mirror.totalAngleDeg += step;
     mirror.angleDeg = normalizeDeg(mirror.totalAngleDeg);
     mirror.toggleCount += 1;
@@ -141,6 +207,28 @@
     return mirror;
   }
 
+  /**
+   * Legacy Phase-12 alias: rotateAll(switchId) rotates every mirror bound to
+   * that switch. With per-mirror switchIds this rotates exactly one mirror.
+   */
+  function rotateAll(switchId) {
+    let rotated = false;
+    state.mirrors.forEach((m) => {
+      if (m.switchId !== switchId) return;
+      const step = m.stepDeg || CFG.ROTATE_STEP_DEG;
+      m.totalAngleDeg += step;
+      m.angleDeg = normalizeDeg(m.totalAngleDeg);
+      m.toggleCount += 1;
+      m.pulseTime = 0.45;
+      rotated = true;
+    });
+    if (rotated) traceOpticalBeam();
+    return rotated;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. Ray tracing
+  // ---------------------------------------------------------------------------
   function intersectRaySegment(ox, oy, dx, dy, ax, ay, bx, by) {
     const sx = bx - ax;
     const sy = by - ay;
@@ -179,6 +267,7 @@
 
     if (!state.emitter || state.mirrors.length === 0) {
       state.receiverLit = false;
+      state.mirrors.forEach((m) => { m.aligned = isMirrorPlaneAligned(m); });
       return;
     }
 
@@ -195,14 +284,17 @@
       let hitKind = "bounds";
       let hitMirror = null;
 
-      // Test mirror panels using live visualAngleDeg so the beam visually sweeps!
+      // Test mirror panels using live visualAngleDeg so the beam visually sweeps
       for (let i = 0; i < state.mirrors.length; i += 1) {
         const m = state.mirrors[i];
         if (m.id === lastMirrorId) continue;
         const rad = (m.visualAngleDeg * Math.PI) / 180;
         const tx = Math.cos(rad) * m.halfLen;
         const ty = Math.sin(rad) * m.halfLen;
-        const hit = intersectRaySegment(ox, oy, dx, dy, m.x - tx, m.y - ty, m.x + tx, m.y + ty);
+        const hit = intersectRaySegment(
+          ox, oy, dx, dy,
+          m.x - tx, m.y - ty, m.x + tx, m.y + ty
+        );
         if (hit && hit.t < bestT) {
           bestT = hit.t;
           bestHit = hit;
@@ -255,17 +347,25 @@
       }
     }
 
-    const allTargetAnglesMet = state.mirrors.every((m) => isMirrorPlaneAligned(m));
-    const allSettled = state.mirrors.every((m) => Math.abs(m.visualAngleDeg - m.totalAngleDeg) < 1.5);
+    // Update per-mirror aligned flag
+    state.mirrors.forEach((m) => {
+      m.aligned = isMirrorPlaneAligned(m);
+    });
+
+    const allTargetAnglesMet = state.mirrors.every((m) => m.aligned);
+    const allSettled = state.mirrors.every(
+      (m) => Math.abs(m.visualAngleDeg - m.totalAngleDeg) < 1.5
+    );
     state.receiverLit = Boolean(hitReceiver && (allTargetAnglesMet || allSettled));
 
     if (prevLit !== state.receiverLit && state.onOpticalStateChange) {
-      try {
-        state.onOpticalStateChange(state.receiverLit);
-      } catch (_e) { /* ignore */ }
+      try { state.onOpticalStateChange(state.receiverLit); } catch (_e) { /* ignore */ }
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 9. Update (animation + barrier)
+  // ---------------------------------------------------------------------------
   function update(dt) {
     if (!state.initialized || !isFinite(dt) || dt <= 0) return;
     if (state.mirrors.length === 0) return;
@@ -296,13 +396,25 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 10. Status accessors
+  // ---------------------------------------------------------------------------
   function isAligned() {
     if (state.mirrors.length === 0) return true;
-    return state.mirrors.every((m) => isMirrorPlaneAligned(m)) && state.receiverLit;
+    return state.mirrors.every((m) => m.aligned) && state.receiverLit;
   }
 
   function getAlignedCount() {
-    return state.mirrors.filter((m) => isMirrorPlaneAligned(m)).length;
+    return state.mirrors.filter((m) => m.aligned).length;
+  }
+
+  function allMirrorsAligned() {
+    if (state.mirrors.length === 0) return true;
+    return state.mirrors.every((m) => m.aligned);
+  }
+
+  function countAligned() {
+    return getAlignedCount();
   }
 
   function isBarrierActive() {
@@ -310,28 +422,34 @@
     return !state.receiverLit;
   }
 
+  function getActiveBarrier() {
+    if (!isBarrierActive()) return null;
+    if (!state.barrier) return null;
+    return {
+      x: state.barrier.x,
+      topY: state.barrier.topY,
+      bottomY: state.barrier.bottomY
+    };
+  }
+
+  function getMirrors() { return state.mirrors; }
+  function getBarrier() { return state.barrier; }
+  function isReceiverLit() { return state.receiverLit; }
+
+  // ---------------------------------------------------------------------------
+  // 11. Rendering
+  // ---------------------------------------------------------------------------
   function render(ctx, isGameplay, interactionState) {
     if (!state.initialized || state.mirrors.length === 0) return;
 
-    const elapsed = interactionState && typeof interactionState.elapsed === "number" ? interactionState.elapsed : 0;
+    const elapsed = interactionState && typeof interactionState.elapsed === "number"
+      ? interactionState.elapsed : 0;
 
-    // 1. Optical Laser Emitter
-    if (state.emitter) {
-      renderEmitter(ctx, state.emitter);
-    }
-
-    // 2. Reflected Laser Beam Path
+    if (state.emitter) renderEmitter(ctx, state.emitter);
     renderBeam(ctx, elapsed);
+    if (state.receiver) renderReceiver(ctx, state.receiver, elapsed);
+    if (state.barrier) renderBarrier(ctx, state.barrier, elapsed, isGameplay);
 
-    // 3. Optical Receiver Dish & Barrier Gate
-    if (state.receiver) {
-      renderReceiver(ctx, state.receiver, elapsed);
-    }
-    if (state.barrier) {
-      renderBarrier(ctx, state.barrier, elapsed, isGameplay);
-    }
-
-    // 4. Mirror Panels with 45-degree protractor bezels & angle callouts
     state.mirrors.forEach((m) => {
       const hoveredSwitch = Boolean(
         interactionState &&
@@ -351,13 +469,11 @@
     ctx.fillRect(emitter.x - 16, emitter.y - 9, 22, 18);
     ctx.strokeRect(emitter.x - 16, emitter.y - 9, 22, 18);
 
-    // Emitter lens
     ctx.fillStyle = "#38bdf8";
     ctx.beginPath();
     ctx.arc(emitter.x + 6, emitter.y, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Mounting mast down to ground
     ctx.strokeStyle = "#475569";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -375,12 +491,13 @@
   function renderBeam(ctx, elapsed) {
     if (state.beamSegments.length === 0) return;
     const beamColor = state.receiverLit ? "#10b981" : "#38bdf8";
-    const glowColor = state.receiverLit ? "rgba(16, 185, 129, 0.32)" : "rgba(56, 189, 248, 0.28)";
+    const glowColor = state.receiverLit
+      ? "rgba(16, 185, 129, 0.32)"
+      : "rgba(56, 189, 248, 0.28)";
 
     ctx.save();
     ctx.lineCap = "round";
 
-    // Outer beam glow
     ctx.strokeStyle = glowColor;
     ctx.lineWidth = 7;
     state.beamSegments.forEach((seg) => {
@@ -390,7 +507,6 @@
       ctx.stroke();
     });
 
-    // Core beam
     ctx.strokeStyle = beamColor;
     ctx.lineWidth = 2.2;
     state.beamSegments.forEach((seg) => {
@@ -400,7 +516,6 @@
       ctx.stroke();
     });
 
-    // Traveling photon pulses along beam
     const pulsePhase = (elapsed * 1.4) % 1;
     ctx.fillStyle = "#e0f2fe";
     state.beamSegments.forEach((seg) => {
@@ -423,7 +538,6 @@
   function renderReceiver(ctx, recv, elapsed) {
     const color = state.receiverLit ? "#10b981" : "#f59e0b";
     ctx.save();
-    // Receiver mounting bracket
     ctx.fillStyle = "#0f1e30";
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
@@ -432,14 +546,14 @@
     ctx.fill();
     ctx.stroke();
 
-    // Inner optical core
     const pulse = 0.55 + 0.45 * Math.sin(elapsed * 5);
-    ctx.fillStyle = state.receiverLit ? `rgba(16,185,129,${(0.45 + pulse * 0.45).toFixed(2)})` : "rgba(245,158,11,0.28)";
+    ctx.fillStyle = state.receiverLit
+      ? `rgba(16,185,129,${(0.45 + pulse * 0.45).toFixed(2)})`
+      : "rgba(245,158,11,0.28)";
     ctx.beginPath();
     ctx.arc(recv.x, recv.y, recv.radius * 0.55, 0, Math.PI * 2);
     ctx.fill();
 
-    // Signal conduit down to barrier
     if (state.barrier) {
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.6;
@@ -453,7 +567,7 @@
       ctx.setLineDash([]);
     }
 
-    const tag = state.receiverLit ? "SENSOR: LOCKED ✓" : "SENSOR: UNLIT";
+    const tag = state.receiverLit ? "SENSOR: ENERGIZED ✓" : "SENSOR: UNLIT";
     ctx.font = "700 9px 'Consolas', monospace";
     const tw = ctx.measureText(tag).width + 10;
     ctx.fillStyle = "rgba(10, 19, 31, 0.9)";
@@ -478,7 +592,6 @@
     const botY = barrier.bottomY;
 
     ctx.save();
-    // Pylon head
     ctx.fillStyle = "#1e293b";
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.8;
@@ -486,7 +599,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // Active energy barrier beam when closed
     if (closedAmount > 0.08) {
       const h = (botY - topY) * closedAmount;
       const flicker = 0.72 + 0.28 * Math.sin(elapsed * 14);
@@ -530,14 +642,12 @@
     const ringColor = aligned ? "#10b981" : m.isLit ? "#38bdf8" : "#f59e0b";
 
     ctx.save();
-    // Subtle support bracket strut
     ctx.strokeStyle = "rgba(100, 116, 139, 0.55)";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(m.x, m.y, CFG.BEZEL_RADIUS, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 45-degree protractor ticks around the azimuth ring
     for (let deg = 0; deg < 360; deg += 45) {
       const r = (deg * Math.PI) / 180;
       const isTargetTick = deg % 180 === m.targetAngleDeg % 180;
@@ -551,23 +661,22 @@
       ctx.stroke();
     }
 
-    // Highlight or pulse ring
     if (isHighlighted || m.pulseTime > 0 || (isGameplay && aligned)) {
       ctx.strokeStyle = isHighlighted ? "#38bdf8" : ringColor;
       ctx.lineWidth = isHighlighted ? 2.4 : 1.5;
-      ctx.globalAlpha = m.pulseTime > 0 ? 0.5 + 0.5 * Math.sin(elapsed * 16) : 0.72;
+      ctx.globalAlpha = m.pulseTime > 0
+        ? 0.5 + 0.5 * Math.sin(elapsed * 16)
+        : 0.72;
       ctx.beginPath();
       ctx.arc(m.x, m.y, CFG.BEZEL_RADIUS + 5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
-    // Rotating mirror blade at visualAngleDeg
     ctx.save();
     ctx.translate(m.x, m.y);
     ctx.rotate((m.visualAngleDeg * Math.PI) / 180);
 
-    // Metallic frame
     ctx.fillStyle = "#334155";
     roundRectPath(ctx, -m.halfLen, -5, m.halfLen * 2, 10, 4);
     ctx.fill();
@@ -575,7 +684,6 @@
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Specular reflective glass strip
     const glassGrad = ctx.createLinearGradient(-m.halfLen, -3, m.halfLen, 3);
     glassGrad.addColorStop(0, "#7dd3fc");
     glassGrad.addColorStop(0.5, "#f0f9ff");
@@ -583,7 +691,6 @@
     ctx.fillStyle = glassGrad;
     ctx.fillRect(-m.halfLen + 4, -2.5, m.halfLen * 2 - 8, 5);
 
-    // Center pivot pin
     ctx.fillStyle = "#0f172a";
     ctx.beginPath();
     ctx.arc(0, 0, 3.8, 0, Math.PI * 2);
@@ -593,7 +700,6 @@
     ctx.stroke();
     ctx.restore();
 
-    // Live visual angle badge
     const angleText = `${m.id} · ${m.angleDeg}°${aligned ? " ✓" : ""}`;
     ctx.font = "700 9.5px 'Consolas', monospace";
     const tw = ctx.measureText(angleText).width + 10;
@@ -609,7 +715,6 @@
     ctx.textBaseline = "middle";
     ctx.fillText(angleText, m.x, badgeY);
 
-    // Link tag showing connected switch
     ctx.font = "600 8.5px 'Consolas', monospace";
     ctx.fillStyle = "#94a3b8";
     ctx.fillText(`[${m.switchId}]`, m.x, m.y + CFG.BEZEL_RADIUS + 11);
@@ -632,22 +737,32 @@
     ctx.closePath();
   }
 
-  globalScope.MirrorSystem = {
+  // ---------------------------------------------------------------------------
+  // 12. Export — both MirrorSystem (Phase 10) and Mirrors (Phase 12 alias)
+  // ---------------------------------------------------------------------------
+  const api = {
     attach,
     rebuild,
     reset,
     update,
     render,
     rotateBySwitch,
+    rotateAll,
     findBySwitch,
     findById,
     isMirrorPlaneAligned,
     isAligned,
     getAlignedCount,
+    allMirrorsAligned,
+    countAligned,
     isBarrierActive,
-    getMirrors() { return state.mirrors; },
-    getBarrier() { return state.barrier; },
-    isReceiverLit() { return state.receiverLit; },
+    getActiveBarrier,
+    getMirrors,
+    getBarrier,
+    isReceiverLit,
     CFG
   };
+
+  globalScope.MirrorSystem = api;
+  globalScope.Mirrors = api;
 })(window);
