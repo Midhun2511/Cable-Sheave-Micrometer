@@ -58,6 +58,29 @@
         font-family: 'Consolas', monospace; font-size: 11px; color: #e2e8f0; }
       .controls-cheatsheet dd { margin: 0; }
       @media (max-width: 640px) { .controls-cheatsheet { grid-template-columns: 1fr; } }
+
+      /* Phase 18: audio & visual improvements */
+      .phase18-toast {
+        position: fixed; top: 84px; left: 50%; transform: translateX(-50%) translateY(-20px);
+        background: rgba(16, 185, 129, 0.92); color: #fff;
+        padding: 10px 22px; border-radius: 999px;
+        font-weight: 700; font-size: 13px; letter-spacing: 0.05em;
+        box-shadow: 0 8px 28px rgba(16, 185, 129, 0.45);
+        opacity: 0; pointer-events: none;
+        transition: opacity 0.25s ease, transform 0.25s ease;
+        z-index: 9999;
+      }
+      .phase18-toast.is-visible {
+        opacity: 1; transform: translateX(-50%) translateY(0);
+      }
+      .setting-row .volume-control input[type="range"] {
+        accent-color: #38bdf8;
+      }
+      #phase18-volume-master,
+      #phase18-volume-sfx,
+      #phase18-volume-ambience {
+        width: 140px;
+      }
     </style>
   </head>
   <body>
@@ -67,7 +90,7 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 17</span>
+            <span class="phase-badge">PHASE 18</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
@@ -557,6 +580,14 @@
           </div>
         </section>
 
+        <!-- =================================================================
+             Phase 18: Audio & Visual Improvements
+             ================================================================= -->
+
+        <!-- Hidden live regions for screen readers announcing audio events -->
+        <div id="phase18-live-region" class="sr-only" aria-live="polite"
+             style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);"></div>
+
         <noscript><div class="noscript-banner">JavaScript is required to run Cable-Sheave Calibration Challenge.</div></noscript>
       </section>
     </main>
@@ -574,5 +605,7 @@
     <script src="phase16-bootstrap.js"></script>
     <script src="phase17.js"></script>
     <script src="phase17-bootstrap.js"></script>
+    <script src="phase18.js"></script>
+    <script src="phase18-bootstrap.js"></script>
   </body>
 </html>
