@@ -80,6 +80,13 @@
   }
 
   function showToast(msg, durationMs) {
+    /* Phase 16: all game messages flow through the HUD notification stack
+       (typed success / warning / danger styling). The legacy banner is only
+       used if the HUD module is unavailable. */
+    if (globalScope.Hud && globalScope.Hud.isReady && globalScope.Hud.isReady()) {
+      globalScope.Hud.notify(msg, null, durationMs);
+      return;
+    }
     const el = $("toast-banner");
     if (!el) return;
     el.textContent = msg;

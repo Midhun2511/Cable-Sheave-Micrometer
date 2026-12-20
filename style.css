@@ -2217,3 +2217,332 @@ body.reduced-motion *::before {
     grid-template-columns: 1fr;
   }
 }
+/* ==========================================================================
+   hud.css — Phase 16: Complete Game HUD
+   Sizes derive from --u (defined in style.css, scales with the 16:9 stage)
+   with pixel floors so text never drops below a readable size.
+   ========================================================================== */
+
+.p16-hud {
+  --p16-fs: max(9.5px, calc(var(--u) * 0.84));
+  --p16-fs-sm: max(8.5px, calc(var(--u) * 0.72));
+  --p16-fs-big: max(11.5px, calc(var(--u) * 1.12));
+  --p16-ok: #10b981;
+  --p16-ready: #38bdf8;
+  --p16-warn: #f59e0b;
+  --p16-bad: #ef4444;
+  --p16-mute: #94a3b8;
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: var(--p16-fs);
+  color: #e2e8f0;
+  line-height: 1.2;
+}
+
+.p16-hud.is-hidden { display: none; }
+.p16-hud.is-paused { opacity: 0.55; }
+.p16-hud .is-hidden { display: none !important; }
+
+/* ---- columns ----------------------------------------------------------- */
+.p16-col {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.45);
+  min-width: 0;
+}
+.p16-left  { top: 8.4%; left: 1%;  width: 19.6%; max-height: 57%; overflow: hidden; }
+.p16-right { top: 8.4%; right: 1%; width: 25.5%; }
+
+.p16-card {
+  background: rgba(10, 19, 31, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-radius: 9px;
+  padding: calc(var(--u) * 0.42) calc(var(--u) * 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.3);
+  min-width: 0;
+}
+.p16-card.is-folded .p16-card-body { display: none; }
+
+.p16-card-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.4);
+  min-width: 0;
+}
+.p16-card-body { display: flex; flex-direction: column; gap: calc(var(--u) * 0.3); min-width: 0; }
+
+.p16-eyebrow {
+  font-family: "Consolas", "Cascadia Code", monospace;
+  font-size: var(--p16-fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+  white-space: nowrap;
+  margin-right: auto;
+}
+
+.p16-fold, .p16-hint-close, .p16-hint-show {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.8);
+  color: #cbd5e1;
+  cursor: pointer;
+  border-radius: 4px;
+  font-family: "Consolas", monospace;
+  font-size: var(--p16-fs-sm);
+  line-height: 1;
+  padding: 2px 6px;
+}
+.p16-fold:hover, .p16-hint-close:hover, .p16-hint-show:hover { background: rgba(56, 189, 248, 0.28); border-color: #38bdf8; }
+.p16-fold:focus-visible, .p16-hint-close:focus-visible, .p16-hint-show:focus-visible,
+.p16-brow:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+
+/* ---- text atoms -------------------------------------------------------- */
+.p16-label {
+  display: block;
+  font-family: "Consolas", monospace;
+  font-size: var(--p16-fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--p16-mute);
+  white-space: nowrap;
+}
+.p16-big { display: block; font-family: "Consolas", monospace; font-size: var(--p16-fs-big); font-weight: 700; white-space: nowrap; }
+.p16-mid { display: block; font-family: "Consolas", monospace; font-weight: 700; white-space: nowrap; }
+.p16-pair { display: flex; justify-content: space-between; align-items: flex-end; gap: calc(var(--u) * 0.5); }
+.p16-right-align { text-align: right; }
+.p16-readline {
+  display: flex; justify-content: space-between; gap: calc(var(--u) * 0.5);
+  font-family: "Consolas", monospace; font-size: var(--p16-fs-sm); white-space: nowrap;
+}
+.p16-readline > span { overflow: hidden; text-overflow: ellipsis; }
+.p16-dim { color: var(--p16-mute); }
+.p16-hud .is-warn { color: #fde68a; }
+.p16-hud .is-danger { color: #fca5a5; }
+.p16-hud .is-ok { color: #6ee7b7; }
+
+/* ---- chips ------------------------------------------------------------- */
+.p16-chip {
+  display: inline-flex; align-items: center;
+  padding: 1px 7px; border-radius: 999px;
+  font-family: "Consolas", monospace; font-size: var(--p16-fs-sm); font-weight: 700;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(100, 116, 139, 0.2); color: #cbd5e1;
+  white-space: nowrap;
+}
+.p16-chip--safe    { background: rgba(16, 185, 129, 0.2);  border-color: rgba(16, 185, 129, 0.7);  color: #6ee7b7; }
+.p16-chip--ready   { background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.7);  color: #bae6fd; }
+.p16-chip--warn    { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.65); color: #fde68a; }
+.p16-chip--unsafe,
+.p16-chip--locked  { background: rgba(239, 68, 68, 0.18);  border-color: rgba(239, 68, 68, 0.7);   color: #fecaca; }
+
+/* ---- gauges ------------------------------------------------------------ */
+.p16-gauge {
+  position: relative; height: max(5px, calc(var(--u) * 0.55));
+  border-radius: 999px; background: rgba(148, 163, 184, 0.2);
+}
+.p16-gauge-zone {
+  position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
+  border-radius: 999px; background: rgba(16, 185, 129, 0.55);
+}
+.p16-gauge-mark {
+  position: absolute; top: -2px; bottom: -2px; width: 3px; border-radius: 2px;
+  transform: translateX(-50%); background: #e2e8f0; transition: left 90ms linear;
+}
+.p16-gauge.is-ok .p16-gauge-mark   { background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, 0.8); }
+.p16-gauge.is-warn .p16-gauge-mark { background: #fbbf24; }
+.p16-gauge.is-bad .p16-gauge-mark  { background: #f87171; }
+
+/* ---- lists ------------------------------------------------------------- */
+.p16-list { display: flex; flex-direction: column; gap: 2px; }
+.p16-row {
+  display: flex; align-items: center; gap: calc(var(--u) * 0.4);
+  padding: 2px 4px; border-radius: 5px;
+  border: 1px solid transparent; background: rgba(15, 29, 46, 0.6);
+  color: inherit; font: inherit; text-align: left; min-width: 0;
+}
+.p16-brow { pointer-events: auto; cursor: pointer; appearance: none; }
+.p16-brow:hover { border-color: rgba(56, 189, 248, 0.6); }
+.p16-row.is-selected { border-color: rgba(167, 139, 250, 0.8); background: rgba(167, 139, 250, 0.14); }
+.p16-row-code { font-family: "Consolas", monospace; min-width: 2.2em; color: #ddd6fe; }
+.p16-row-vals {
+  flex: 1; min-width: 0; font-family: "Consolas", monospace; font-size: var(--p16-fs-sm);
+  color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.p16-dial {
+  position: relative; flex: 0 0 auto; width: calc(var(--u) * 1.9); height: calc(var(--u) * 1.9);
+  min-width: 18px; min-height: 18px; border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.5); background: rgba(15, 23, 42, 0.8);
+}
+.p16-dial-needle, .p16-dial-target {
+  position: absolute; left: 50%; top: 50%; width: 78%; height: 2px; border-radius: 2px;
+  transform: translate(-50%, -50%);
+}
+.p16-dial-needle { background: #e0f2fe; box-shadow: 0 0 4px rgba(125, 211, 252, 0.8); }
+.p16-dial-target { background: rgba(16, 185, 129, 0.55); height: 5px; opacity: 0.55; }
+
+/* ---- wind -------------------------------------------------------------- */
+.p16-wind { display: flex; align-items: center; gap: calc(var(--u) * 0.6); }
+.p16-wind-arrow { width: calc(var(--u) * 2.6); height: calc(var(--u) * 2.6); min-width: 22px; min-height: 22px; color: #7dd3fc; transition: transform 160ms linear; }
+.p16-wind-text { display: flex; flex-direction: column; min-width: 0; }
+.p16-wind-text span { font-family: "Consolas", monospace; font-size: var(--p16-fs-sm); color: var(--p16-mute); white-space: nowrap; }
+.p16-meter { position: relative; height: max(6px, calc(var(--u) * 0.6)); border-radius: 999px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+.p16-meter b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: #38bdf8; transition: width 120ms linear; }
+.p16-meter b.is-warn   { background: #f59e0b; }
+.p16-meter b.is-danger { background: #ef4444; }
+.p16-meter i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.55); z-index: 1; }
+.p16-meter-warn   { left: 45%; }
+.p16-meter-danger { left: 78%; }
+
+/* ---- mission ----------------------------------------------------------- */
+.p16-level { display: flex; align-items: baseline; gap: calc(var(--u) * 0.5); min-width: 0; }
+.p16-level strong { font-family: "Consolas", monospace; color: #fde68a; }
+.p16-level span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p16-level em { font-style: normal; font-family: "Consolas", monospace; font-size: var(--p16-fs-sm); color: var(--p16-mute); white-space: nowrap; }
+.p16-timer { display: flex; justify-content: space-between; gap: calc(var(--u) * 0.6); }
+.p16-timebar { height: max(4px, calc(var(--u) * 0.4)); border-radius: 999px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+.p16-timebar i { display: block; height: 100%; background: #38bdf8; transition: width 200ms linear; }
+.p16-timebar i.is-warn { background: #f59e0b; }
+.p16-timebar i.is-danger { background: #ef4444; }
+
+.p16-track {
+  position: relative; height: max(10px, calc(var(--u) * 1)); margin: 3px 0 1px;
+  border-radius: 999px; background: rgba(148, 163, 184, 0.2);
+}
+.p16-track-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: rgba(56, 189, 248, 0.45); }
+.p16-track-ticks { position: absolute; inset: 0; }
+.p16-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; transform: translateX(-50%); background: rgba(148, 163, 184, 0.9); }
+.p16-tick.is-reached { background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, 0.9); }
+.p16-track-marble {
+  position: absolute; top: 50%; width: max(10px, calc(var(--u) * 1.1)); height: max(10px, calc(var(--u) * 1.1));
+  transform: translate(-50%, -50%); border-radius: 50%; background: #e2e8f0; border: 2px solid #38bdf8;
+  transition: left 90ms linear;
+}
+.p16-track-goal {
+  position: absolute; right: -2px; top: -4px; bottom: -4px; width: 4px; border-radius: 2px;
+  background: #f59e0b; text-decoration: none;
+}
+.p16-track-goal.is-ready { background: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.9); }
+
+.p16-cps { display: flex; flex-wrap: wrap; gap: 3px; }
+.p16-cp {
+  padding: 1px 6px; border-radius: 999px; font-family: "Consolas", monospace; font-size: var(--p16-fs-sm);
+  border: 1px dashed rgba(148, 163, 184, 0.6); color: var(--p16-mute); white-space: nowrap;
+}
+.p16-cp.is-reached { border: 1px solid rgba(16, 185, 129, 0.8); color: #6ee7b7; background: rgba(16, 185, 129, 0.15); }
+.p16-cp.is-new { animation: p16Pop 1.3s ease; }
+
+/* ---- hint card --------------------------------------------------------- */
+.p16-hint {
+  position: absolute; left: 22%; top: 21.5%; width: 43%; max-width: 640px;
+  background: rgba(10, 19, 31, 0.88); border: 1px solid rgba(125, 211, 252, 0.5);
+  border-left: 4px solid #38bdf8; border-radius: 9px;
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 0.7);
+  display: flex; flex-direction: column; gap: calc(var(--u) * 0.25);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+}
+.p16-hint.is-off { display: none; }
+.p16-hint-head { display: flex; align-items: center; gap: calc(var(--u) * 0.5); }
+.p16-hint-head strong { flex: 1; color: #bae6fd; font-size: var(--p16-fs-big); }
+.p16-hint-head .p16-eyebrow { margin-right: 0; }
+.p16-hint-text { color: #e2e8f0; }
+.p16-hint-tip { color: var(--p16-mute); font-size: var(--p16-fs-sm); border-top: 1px dashed rgba(148, 163, 184, 0.3); padding-top: calc(var(--u) * 0.25); }
+.p16-hint-show { display: none; position: absolute; left: 22%; top: 21.5%; }
+.p16-hint-show.is-on { display: inline-block; }
+
+/* ---- compact bar (tiny stages only) ------------------------------------ */
+.p16-mini {
+  display: none; position: absolute; top: 8.4%; left: 1%; right: 1%;
+  justify-content: space-between; gap: 6px; padding: 3px 8px; border-radius: 8px;
+  background: rgba(10, 19, 31, 0.9); border: 1px solid rgba(56, 189, 248, 0.4);
+  font-family: "Consolas", monospace; font-size: max(9.5px, var(--p16-fs-sm)); white-space: nowrap; overflow: hidden;
+}
+
+/* ---- notifications + ribbon -------------------------------------------- */
+.p16-notices {
+  position: absolute; left: 50%; top: 33%; transform: translateX(-50%);
+  width: min(46%, 560px); z-index: 14; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+}
+.p16-notice {
+  display: flex; align-items: center; gap: 8px; max-width: 100%;
+  padding: 5px 12px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.95); border: 1px solid rgba(56, 189, 248, 0.65);
+  color: #e0f2fe; font-family: "Consolas", monospace; font-weight: 600;
+  font-size: max(10px, calc(var(--u) * 0.88));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  animation: p16NoticeIn 0.2s ease both;
+}
+.p16-notice.is-leaving { opacity: 0; transform: translateY(-6px); transition: opacity 0.22s ease, transform 0.22s ease; }
+.p16-notice-ico { font-weight: 800; }
+.p16-notice-msg { overflow: hidden; text-overflow: ellipsis; }
+.p16-notice--success { border-color: rgba(16, 185, 129, 0.85); color: #a7f3d0; }
+.p16-notice--warn    { border-color: rgba(245, 158, 11, 0.85); color: #fde68a; }
+.p16-notice--danger  { border-color: rgba(248, 113, 113, 0.9); color: #fecaca; }
+
+.p16-ribbon {
+  position: absolute; left: 50%; top: 3%; transform: translateX(-50%); z-index: 14;
+  padding: 6px 22px; border-radius: 999px; font-weight: 800; letter-spacing: 0.08em;
+  font-size: max(12px, calc(var(--u) * 1.2)); white-space: nowrap; pointer-events: none;
+  background: rgba(15, 23, 42, 0.95); border: 2px solid #38bdf8; color: #e0f2fe;
+  animation: p16NoticeIn 0.25s ease both;
+}
+.p16-ribbon[hidden] { display: none; }
+.p16-ribbon--success { border-color: #10b981; color: #a7f3d0; }
+.p16-ribbon--danger  { border-color: #f87171; color: #fecaca; }
+
+/* ---- result summaries injected into the end-of-level modals ------------- */
+.p16-result {
+  width: 100%; display: flex; flex-direction: column; gap: 3px; text-align: left;
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 0.8); border-radius: 8px;
+  background: rgba(18, 32, 49, 0.86); border: 1px solid rgba(148, 184, 218, 0.22);
+  font-size: calc(var(--u) * 0.88); color: #cbd5e1;
+}
+.p16-result strong { color: #fde68a; font-family: "Consolas", monospace; font-size: calc(var(--u) * 0.8); letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* ---- animations -------------------------------------------------------- */
+@keyframes p16NoticeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.p16-ribbon { animation-name: p16RibbonIn; }
+@keyframes p16RibbonIn { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes p16Pop { 0% { transform: scale(1); } 30% { transform: scale(1.35); box-shadow: 0 0 12px rgba(52, 211, 153, 0.9); } 100% { transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .p16-notice, .p16-ribbon, .p16-cp.is-new { animation: none; }
+  .p16-gauge-mark, .p16-track-marble, .p16-meter b, .p16-wind-arrow { transition: none; }
+}
+
+/* ==========================================================================
+   Responsive behaviour (classes are set on #game-container by hud.js from
+   its real width, so they follow the scaled stage, not just the window)
+   ========================================================================== */
+
+/* Narrow stage: the HUD replaces the legacy top-centre readouts and widens. */
+.game-container.p16-narrow .target-calibration-hud { display: none !important; }
+.game-container.p16-narrow .p16-left  { width: 25%; }
+.game-container.p16-narrow .p16-right { width: 30%; }
+.game-container.p16-narrow .p16-row-vals,
+.game-container.p16-narrow .p16-wind-text span,
+.game-container.p16-narrow .p16-hint-tip { display: none; }
+.game-container.p16-narrow .p16-hint,
+.game-container.p16-narrow .p16-hint-show { left: 27%; width: 40%; top: 17%; }
+.game-container.p16-narrow .p16-notices { top: 30%; width: 60%; }
+
+/* Tiny stage: one readable strip instead of panels. */
+.game-container.p16-tiny .target-calibration-hud,
+.game-container.p16-tiny .p16-col,
+.game-container.p16-tiny .p16-hint-tip { display: none !important; }
+.game-container.p16-tiny .p16-mini { display: flex; }
+.game-container.p16-tiny .p16-hint,
+.game-container.p16-tiny .p16-hint-show { left: 1%; right: 1%; width: auto; top: 18%; max-width: none; }
+.game-container.p16-tiny .p16-notices { top: 30%; width: 92%; }
