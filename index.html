@@ -36,6 +36,13 @@
         display: flex; flex-direction: column; gap: 4px; }
       .dock-badge--mirror { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
 
+      /* Phase 15: wind HUD pill */
+      .status-chip--cyan { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+      #hud-wind-pill { margin-left: auto; font-size: 11px; letter-spacing: 0.06em;
+        padding: 3px 10px; border-radius: 999px;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        background: rgba(15, 23, 42, 0.65); }
+
       /* Controls cheatsheet layout */
       .controls-cheatsheet { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px;
         margin: 6px 0 14px; text-align: left; }
@@ -58,11 +65,14 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 14</span>
+            <span class="phase-badge">PHASE 15</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
             </div>
+          </div>
+          <div id="hud-wind-pill" class="status-chip status-chip--cyan" aria-live="polite">
+            WIND: CALM
           </div>
           <nav class="hud-controls" aria-label="Level Preview and Simulation Controls">
             <div class="level-switcher" role="group" aria-label="Select Level 1 to 5">
@@ -299,13 +309,16 @@
                 </dl>
               </div>
               <div>
-                <h3>Calibration Flow</h3>
+                <h3>Wind &amp; Calibration Flow</h3>
                 <dl>
+                  <dt>HUD pill</dt><dd>Live wind tag (CALM / BREEZE / GUST / GALE)</dd>
+                  <dt>Border ring</dt><dd>Amber = WARN, red = DANGER</dd>
+                  <dt>Damper switch</dt><dd>Cuts effective wind to 25%</dd>
                   <dt>1</dt><dd>Match target <em>width</em> and <em>deck height</em></dd>
                   <dt>2</dt><dd>Wait for node status <strong>READY</strong>, press <kbd>K</kbd></dd>
                   <dt>3</dt><dd>Rotate mirrors to their target angles (45° steps)</dd>
                   <dt>4</dt><dd>All mirrors <strong>ALIGNED</strong> releases the barrier</dd>
-                  <dt>5</dt><dd>Press <kbd>G</kbd> to release marble</dd>
+                  <dt>5</dt><dd>Press <kbd>G</kbd> to release marble — wait for a LULL</dd>
                   <dt>6</dt><dd>Guide marble to the summit gate</dd>
                 </dl>
               </div>

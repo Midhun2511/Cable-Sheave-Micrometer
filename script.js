@@ -1,7 +1,7 @@
 /**
  * script.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Engine (Phase 1–14)
+ * Cable-Sheave Calibration Challenge — Engine (Phase 1–15)
  */
 
 (function initializeGame(globalScope) {
@@ -56,7 +56,9 @@
       unlocked: ["LVL-01"],
       completed: {},
       lastLevel: "LVL-01"
-    }
+    },
+
+    _windDamperSync: null
   };
 
   // ===========================================================================
@@ -86,7 +88,6 @@
     showToast._t = setTimeout(() => { el.hidden = true; }, durationMs || 2200);
   }
 
-  /* Optional audio stub — no-op if no audio engine is present. */
   function playTone(freq, dur, type) {
     try {
       if (globalScope.AudioEngine && globalScope.AudioEngine.playTone) {
@@ -130,7 +131,7 @@
   }
 
   // ===========================================================================
-  // 5. Level resolution — tolerant of object/array shapes
+  // 5. Level resolution
   // ===========================================================================
   function resolveLevel(input) {
     if (input && typeof input === "object" && input.code) return input;
@@ -193,7 +194,7 @@
   }
 
   // ===========================================================================
-  // 6. Terrain / bridge sampling (delegates to LevelUtils)
+  // 6. Terrain / bridge sampling
   // ===========================================================================
   function getTerrainYAt(x) {
     if (globalScope.LevelUtils && globalScope.LevelUtils.getTerrainYAt) {
@@ -207,7 +208,7 @@
     }
     return 560;
   }
-  function getWindMotion(bridge, idx) {
+  function getWindMotionFallback(bridge, idx) {
     const level = game.level;
     if (!level || !level.windZones || level.windZones.length === 0) {
       return { swayX: 0, swayY: 0, windLoadMm: 0 };
@@ -232,8 +233,6 @@
 
   // ===========================================================================
   // 7. Mirror-system facade (Phase 14)
-  //    Works with either `window.Mirrors` (Phase 14 module) or any legacy
-  //    `window.MirrorSystem` / `window.MirrorPanels` implementation.
   // ===========================================================================
   function getMirrorModule() {
     if (globalScope.Mirrors) return globalScope.Mirrors;
@@ -389,7 +388,13 @@
       getLevel: () => game.level,
       getTerrainYAt,
       getBridgeYAt,
-      getWindMotion,
+      /* Phase 15: delegate bridge motion to the Wind module. */
+      getWindMotion: (bridge, idx) => {
+        if (globalScope.Wind && globalScope.Wind.getWindMotion) {
+          return globalScope.Wind.getWindMotion(bridge, idx);
+        }
+        return getWindMotionFallback(bridge, idx);
+      },
       getSwitchState: (switchId) => {
         if (globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.getSwitchState) {
           return globalScope.InteractiveSwitches.getSwitchState(switchId);
@@ -398,6 +403,14 @@
           return globalScope.Switches.getSwitchState(switchId);
         }
         return null;
+      },
+      onWindWarning: (warn) => {
+        updateWindHud(warn);
+        if (warn && warn.level === "DANGER") {
+          showToast("⚠ GALE FORCE — brace the bridges");
+        } else if (warn && warn.level === "WARN") {
+          showToast("Strong crosswind — hold steady");
+        }
       },
       onToggle: (sw) => {
         if (sw && sw.kind === "mirror") {
@@ -432,6 +445,10 @@
     if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.attach) {
       globalScope.AdjustableBridge.attach(host);
     }
+    /* Phase 15: attach the wind system with the same host. */
+    if (globalScope.Wind && globalScope.Wind.attach) {
+      globalScope.Wind.attach(host);
+    }
     if (globalScope.Marble && globalScope.Marble.attach) {
       globalScope.Marble.attach({
         getLevel: () => game.level,
@@ -442,6 +459,10 @@
         getActiveBarrier: () => null,
         getWindForce: () => 0,
         getWindForceAt: (x, t) => {
+          /* Phase 15: delegate to the wind module. */
+          if (globalScope.Wind && globalScope.Wind.getForceForMarble) {
+            return globalScope.Wind.getForceForMarble(x, t);
+          }
           if (!game.level || !game.level.windZones) return 0;
           let force = 0;
           for (const z of game.level.windZones) {
@@ -470,17 +491,12 @@
     if (globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.attach) {
       globalScope.InteractiveSwitches.attach(host);
     }
-    /* Phase 14: attach mirror system with the same host. */
     mirrorAttach(host);
     if (globalScope.Micrometer && globalScope.Micrometer.attach) {
       globalScope.Micrometer.attach(host);
     }
-    if (globalScope.Wind && globalScope.Wind.attach) {
-      globalScope.Wind.attach(host);
-    }
 
-    /* Phase 14: wire switch toggles → mirror rotations (only if a switch
-       module exposes an `onToggle` hook). */
+    /* Phase 14: hook switch toggles → mirror rotations. */
     const Sw = globalScope.InteractiveSwitches || globalScope.Switches;
     if (Sw && typeof Sw.onToggle === "function" && !Sw.__mirrorHooked) {
       const prev = Sw.onToggle;
@@ -492,6 +508,14 @@
         }
       };
       Sw.__mirrorHooked = true;
+    }
+
+    /* Phase 15: keep the Wind module's damper flag in sync with the switch. */
+    if (Sw && typeof Sw.isDamperOn === "function" && globalScope.Wind && globalScope.Wind.setDamper) {
+      game._windDamperSync = () => {
+        try { globalScope.Wind.setDamper(Boolean(Sw.isDamperOn())); } catch (_e) {}
+      };
+      game._windDamperSync();
     }
   }
 
@@ -524,8 +548,13 @@
     if (globalScope.Marble && globalScope.Marble.reset) {
       globalScope.Marble.reset();
     }
-    /* Phase 14: rebuild mirrors against the new level. */
     mirrorRebuild();
+
+    /* Phase 15: rebuild the wind profile for the new level. */
+    if (globalScope.Wind && globalScope.Wind.rebuild) {
+      globalScope.Wind.rebuild();
+    }
+    updateWindHud(null);
 
     const caption = $("hud-level-caption");
     if (caption) caption.textContent = `${level.code} · ${level.name}`;
@@ -608,6 +637,12 @@
 
     updateMovingSections(game.elapsed);
 
+    /* Phase 15: advance the wind field and mirror the damper state. */
+    if (game._windDamperSync) game._windDamperSync();
+    if (globalScope.Wind && globalScope.Wind.update) {
+      globalScope.Wind.update(dt, game.elapsed);
+    }
+
     if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.update) {
       const damperOn = globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.isDamperOn
         ? globalScope.InteractiveSwitches.isDamperOn() : false;
@@ -617,6 +652,19 @@
         holdDown: Boolean(game.keys["ArrowDown"] || game.keys["s"]),
         damperActive: damperOn
       });
+
+      /* Phase 15: apply per-bridge wind stabilization. */
+      if (globalScope.Wind && globalScope.Wind.applyStabilization &&
+          globalScope.AdjustableBridge.getBridges) {
+        const bridges = globalScope.AdjustableBridge.getBridges();
+        for (let i = 0; i < bridges.length; i += 1) {
+          const b = bridges[i];
+          const delta = globalScope.Wind.applyStabilization(b, dt);
+          if (delta !== 0) {
+            b.stability = clamp(b.stability + delta, 0, 100);
+          }
+        }
+      }
     }
 
     if (globalScope.Marble && globalScope.Marble.update) {
@@ -629,15 +677,10 @@
       });
     }
 
-    /* Phase 14: advance mirror animations. */
     mirrorUpdate(dt);
 
     if (globalScope.Micrometer && globalScope.Micrometer.update) {
       globalScope.Micrometer.update(dt);
-    }
-
-    if (globalScope.Wind && globalScope.Wind.update) {
-      globalScope.Wind.update(dt, game.elapsed);
     }
 
     if (globalScope.Phase13 && globalScope.Phase13.phase13Update) {
@@ -654,6 +697,8 @@
     updateCheckpoints();
     updateHUD();
     updateMirrorHud();
+    updateWindHud(globalScope.Wind && globalScope.Wind.getWarningState
+      ? globalScope.Wind.getWarningState() : null);
   }
 
   function updateMovingSections(t) {
@@ -702,7 +747,6 @@
   function tryFinishLevel() {
     if (game.completed || game.failed) return;
     const AB = globalScope.AdjustableBridge;
-    const level = game.level;
 
     const calibrationOk = AB ? AB.isCalibrationSafe() : true;
     const mirrorsOk = mirrorsAllAligned();
@@ -836,8 +880,16 @@
     renderCheckpoints(ctx, game.level);
     renderFinalDestination(ctx, game.level);
 
-    /* Phase 14: mirror panels render behind the bridge deck so cables can
-       cross over them. */
+    /* Phase 15: wind streaks + warning ring + sway arrows behind bridges. */
+    if (globalScope.Wind && globalScope.Wind.render) {
+      globalScope.Wind.render(ctx, true, {
+        hoverTarget: game.hoverTarget,
+        activeDrag: game.activeDrag,
+        elapsed: game.elapsed,
+        tutorialHighlight: ""
+      });
+    }
+
     mirrorRender(ctx, true, {
       hoverTarget: game.hoverTarget,
       activeDrag: game.activeDrag,
@@ -1014,8 +1066,6 @@
     const nodeEl = $("target-node-readout");
     const mirrorsEl = $("target-mirrors-readout");
     const mirrorsBox = $("target-metric-mirrors");
-    const windEl = $("target-wind-readout");
-    const windBox = $("target-metric-wind");
     const windowEl = $("target-window-readout");
     const windowBox = $("target-metric-window");
     const goalEl = $("target-goal-readout");
@@ -1039,16 +1089,6 @@
     if (mirrorsBox) mirrorsBox.classList.toggle("is-hidden", !hasMirrors);
     if (hasMirrors && mirrorsEl) {
       mirrorsEl.textContent = `${mirrorsAlignedCount()} / ${mirrorsTotalCount()}`;
-    }
-
-    const hasWind = (level.windZones || []).length > 0;
-    if (windBox) windBox.classList.toggle("is-hidden", !hasWind);
-    if (hasWind && windEl) {
-      const snap = globalScope.Marble && globalScope.Marble.getSnapshot
-        ? globalScope.Marble.getSnapshot() : null;
-      const force = (snap && globalScope.Phase13 && globalScope.Phase13.getWindForceAt)
-        ? globalScope.Phase13.getWindForceAt(snap.x, game.elapsed) : 0;
-      windEl.textContent = `${force >= 0 ? "→" : "←"} ${(Math.abs(force) / 100).toFixed(1)} m/s`;
     }
 
     const hasWindow = Boolean(level.wind && level.wind.safeWindow);
@@ -1144,7 +1184,6 @@
     }
   }
 
-  /* Phase 14: mirror HUD refresh — reads from the mirror module facade. */
   function updateMirrorHud() {
     const alignedEl = $("dock-mirror-aligned");
     const targetEl = $("target-mirrors-readout");
@@ -1171,6 +1210,52 @@
       if (angle) angle.textContent = `Angle: ${Math.round(sel.angleDeg || 0)}°`;
       if (stateEl) stateEl.textContent = `STATE: ${sel.state || "IDLE"}`;
       if (tgt) tgt.textContent = `Target: ${Math.round(sel.targetAngleDeg || 0)}°`;
+    }
+  }
+
+  /* Phase 15: wind readout + HUD pill. */
+  function updateWindHud(warnState) {
+    const box = $("target-metric-wind");
+    const el = $("target-wind-readout");
+    const pill = $("hud-wind-pill");
+
+    const W = globalScope.Wind;
+    if (!W || !W.getWindStrength) {
+      if (box) box.classList.add("is-hidden");
+      if (pill) pill.textContent = "WIND: N/A";
+      return;
+    }
+
+    const level = game.level;
+    const profile = W.getLevelProfile ? W.getLevelProfile(level ? level.code : "LVL-01") : null;
+    if (!profile || profile.strength <= 0.01) {
+      if (box) box.classList.add("is-hidden");
+      if (pill) pill.textContent = "WIND: CALM";
+      return;
+    }
+
+    const strength = W.getWindStrength();
+    const dir = W.getWindDirectionDeg();
+    const dirArrow = Math.abs(dir) < 45 ? "→"
+      : Math.abs(dir) > 135 ? "←"
+      : dir > 0 ? "↘" : "↗";
+    const mps = (strength * 12).toFixed(1);
+    const tag = strength >= 0.78 ? "GALE"
+      : strength >= 0.45 ? "GUST"
+      : strength <= 0.2 ? "CALM" : "BREEZE";
+
+    if (box) box.classList.remove("is-hidden");
+    if (el) {
+      el.textContent = `${dirArrow} ${mps} m/s · ${tag}`;
+      if (strength >= 0.78) el.style.color = "#ef4444";
+      else if (strength >= 0.45) el.style.color = "#f59e0b";
+      else el.style.color = "";
+    }
+    if (pill) {
+      pill.textContent = `WIND: ${tag}`;
+      pill.style.color = strength >= 0.78 ? "#ef4444"
+        : strength >= 0.45 ? "#f59e0b"
+        : "#7dd3fc";
     }
   }
 
@@ -1244,12 +1329,8 @@
     }
   }
 
-  function updateCompleteSummary() {
-    /* populated in onLevelComplete */
-  }
-  function updateFailedSummary() {
-    /* populated in onLevelFailed */
-  }
+  function updateCompleteSummary() { /* populated in onLevelComplete */ }
+  function updateFailedSummary() { /* populated in onLevelFailed */ }
 
   // ===========================================================================
   // 17. Input handlers
@@ -1333,8 +1414,6 @@
     if (key === "i" || key === "I") { M && M.hopOnce(); }
     if (key === "b" || key === "B") { M && M.reset(); }
 
-    /* Phase 14: mirror rotation keys use M / N (distinct from drive-mode M
-       by checking whether a mirror is selected; fall back to drive-mode). */
     if (key === "m" || key === "M") {
       if (mirrorSelected() && !e.shiftKey) {
         if (mirrorRotateSelected(1)) { updateMirrorHud(); return; }
@@ -1415,9 +1494,6 @@
     game.pointer.y = (e.clientY - rect.top) * scaleY;
     game.pointer.down = true;
 
-    /* Phase 14: mirror panel clicks are handled first so they can't be
-       swallowed by bridge hit-testing. Debounce lives inside the mirror
-       module, so one click = one 45° step. */
     if (mirrorHandleClick(game.pointer.x, game.pointer.y)) {
       updateMirrorHud();
       return;
@@ -1485,8 +1561,6 @@
   }
 
   function computeHoverTarget(x, y) {
-    /* Phase 14: mirror panels take priority for hover so the cursor reflects
-       their interactive state. */
     const mirrorHit = mirrorHitTest(x, y);
     if (mirrorHit) return { type: "mirror-panel", index: mirrorHit.index, mirror: mirrorHit.mirror };
 
@@ -1647,7 +1721,6 @@
       });
     });
 
-    /* Phase 14: mirror dock buttons */
     $("btn-mirror-prev")?.addEventListener("click", () => { mirrorSelectDelta(-1); updateMirrorHud(); });
     $("btn-mirror-next")?.addEventListener("click", () => { mirrorSelectDelta(1); updateMirrorHud(); });
     $("btn-mirror-cw")?.addEventListener("click", () => { mirrorRotateSelected(1); updateMirrorHud(); });
@@ -1721,9 +1794,8 @@
     globalScope.restartLevel = restartLevel;
     globalScope.togglePause = togglePause;
     globalScope.updateMirrorHud = updateMirrorHud;
+    globalScope.updateWindHud = updateWindHud;
 
-    /* Expose a small façade so external Phase 14 wiring (if any) can reach
-       the real internals instead of relying on undefined globals. */
     globalScope.Game = {
       state: game,
       CFG,
@@ -1733,7 +1805,6 @@
       togglePause,
       showToast,
       getLevel: () => game.level,
-      /* Phase 14 helpers */
       mirrors: {
         allAligned: mirrorsAllAligned,
         alignedCount: mirrorsAlignedCount,
@@ -1747,7 +1818,14 @@
         update: mirrorUpdate,
         render: mirrorRender
       },
-      updateMirrorHud
+      wind: {
+        strength: () => globalScope.Wind ? globalScope.Wind.getWindStrength() : 0,
+        directionDeg: () => globalScope.Wind ? globalScope.Wind.getWindDirectionDeg() : 0,
+        warning: () => globalScope.Wind ? globalScope.Wind.getWarningState() : null,
+        setDamper: (on) => globalScope.Wind && globalScope.Wind.setDamper(on)
+      },
+      updateMirrorHud,
+      updateWindHud
     };
 
     setScreen("MAIN_MENU");
