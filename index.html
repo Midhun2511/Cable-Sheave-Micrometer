@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Cable-Sheave Calibration Challenge — a 2D engineering puzzle game. Calibrate mountain tramway bridges with micrometer precision across five alpine sectors." />
+    <meta name="theme-color" content="#0f1e30" />
     <title>Cable-Sheave Calibration Challenge</title>
     <link rel="icon" type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1e30'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%2338bdf8' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f59e0b'/%3E%3C/svg%3E" />
@@ -11,6 +13,12 @@
     <link rel="stylesheet" href="phase17.css" />
     <link rel="stylesheet" href="phase19.css" />
     <style>
+      /* Phase 20: responsive canvas & HUD */
+      .viewport-wrapper { display: flex; justify-content: center; align-items: center;
+        min-height: 100vh; padding: 8px; box-sizing: border-box; background: #0a121c; }
+      .game-container { position: relative; width: 100%; max-width: 1280px; aspect-ratio: 16 / 9; }
+      #game-canvas { display: block; width: 100%; height: 100%; border-radius: 10px; }
+
       .micrometer-canvas { display: block; width: 100%; min-width: 140px; height: 62px;
         background: radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
                     linear-gradient(180deg, #0b1420 0%, #060c15 100%);
@@ -33,20 +41,17 @@
       .release-marble-btn:disabled { opacity: 0.45; cursor: not-allowed; }
       .screen-overlay[hidden] { display: none !important; }
 
-      /* Phase 14: mirror dock styling */
       .mirror-node-panel { background: rgba(56, 189, 248, 0.08);
         border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 7px; padding: 5px 7px;
         display: flex; flex-direction: column; gap: 4px; }
       .dock-badge--mirror { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
 
-      /* Phase 15: wind HUD pill */
       .status-chip--cyan { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
       #hud-wind-pill { margin-left: auto; font-size: 11px; letter-spacing: 0.06em;
         padding: 3px 10px; border-radius: 999px;
         border: 1px solid rgba(56, 189, 248, 0.35);
         background: rgba(15, 23, 42, 0.65); }
 
-      /* Controls cheatsheet layout */
       .controls-cheatsheet { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px;
         margin: 6px 0 14px; text-align: left; }
       .controls-cheatsheet h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.12em;
@@ -58,29 +63,53 @@
         background: rgba(148, 163, 184, 0.18); border: 1px solid rgba(148, 163, 184, 0.35);
         font-family: 'Consolas', monospace; font-size: 11px; color: #e2e8f0; }
       .controls-cheatsheet dd { margin: 0; }
-      @media (max-width: 640px) { .controls-cheatsheet { grid-template-columns: 1fr; } }
 
-      /* Phase 18: audio & visual improvements */
-      .phase18-toast {
-        position: fixed; top: 84px; left: 50%; transform: translateX(-50%) translateY(-20px);
+      .phase18-toast { position: fixed; top: 84px; left: 50%;
+        transform: translateX(-50%) translateY(-20px);
         background: rgba(16, 185, 129, 0.92); color: #fff;
         padding: 10px 22px; border-radius: 999px;
         font-weight: 700; font-size: 13px; letter-spacing: 0.05em;
         box-shadow: 0 8px 28px rgba(16, 185, 129, 0.45);
         opacity: 0; pointer-events: none;
         transition: opacity 0.25s ease, transform 0.25s ease;
-        z-index: 9999;
+        z-index: 9999; }
+      .phase18-toast.is-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+      .setting-row .volume-control input[type="range"] { accent-color: #38bdf8; }
+      #phase18-volume-master, #phase18-volume-sfx, #phase18-volume-ambience { width: 140px; }
+
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden;
+        clip: rect(0 0 0 0); white-space: nowrap; }
+
+      /* Phase 20 FIX: progress badge must not overlap HUD top-right */
+      #phase17-progress-badge {
+        position: fixed;
+        top: 78px;
+        right: 18px;
+        left: auto;
+        transform: none;
+        z-index: 50;
+        pointer-events: none;
+        font-size: 11px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        color: #bae6fd;
+        letter-spacing: 0.04em;
       }
-      .phase18-toast.is-visible {
-        opacity: 1; transform: translateX(-50%) translateY(0);
+      .hud-overlay { min-height: 60px; z-index: 40; }
+      .hud-controls .action-buttons { gap: 6px; }
+
+      @media (max-width: 900px) {
+        .hud-overlay { flex-wrap: wrap; gap: 6px; }
+        .bottom-gameplay-bar { flex-direction: column; }
+        .target-calibration-hud { font-size: 11px; }
+        #phase17-progress-badge { top: 64px; right: 10px; font-size: 10px; padding: 3px 10px; }
       }
-      .setting-row .volume-control input[type="range"] {
-        accent-color: #38bdf8;
-      }
-      #phase18-volume-master,
-      #phase18-volume-sfx,
-      #phase18-volume-ambience {
-        width: 140px;
+      @media (max-width: 640px) {
+        .controls-cheatsheet { grid-template-columns: 1fr; }
+        .hud-brand .game-title { font-size: 14px; }
+        #hud-wind-pill { margin-left: 0; }
       }
     </style>
   </head>
@@ -91,15 +120,13 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 19</span>
+            <span class="phase-badge">PHASE 20</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
             </div>
           </div>
-          <div id="hud-wind-pill" class="status-chip status-chip--cyan" aria-live="polite">
-            WIND: CALM
-          </div>
+          <div id="hud-wind-pill" class="status-chip status-chip--cyan" aria-live="polite">WIND: CALM</div>
           <nav class="hud-controls" aria-label="Level Preview and Simulation Controls">
             <div class="level-switcher" role="group" aria-label="Select Level 1 to 5">
               <button type="button" class="level-pill is-active" data-level="0" title="Level 1 (Key 1)">L1</button>
@@ -522,87 +549,93 @@
 
         <div id="toast-banner" class="toast-banner" role="status" aria-live="polite" hidden></div>
 
-        <!-- =================================================================
-             Phase 17: Scoring & Educational Learning System
-             ================================================================= -->
-
-        <!-- Hint toast (top-center under HUD) -->
         <div id="phase17-hint" class="phase17-hint" role="status" aria-live="polite">
           <span class="phase17-hint-icon" aria-hidden="true">💡</span>
           <span id="phase17-hint-text" class="phase17-hint-text"></span>
         </div>
 
-        <!-- Progress badge (top-right pill) -->
         <div id="phase17-progress-badge" class="phase17-progress-badge" aria-live="polite">
           0 / 5 Sectors · 0 ★ · 0 pts
         </div>
 
-        <!-- Level performance summary overlay -->
-        <section id="phase17-summary" class="screen-overlay screen-modal phase17-summary"
-                 aria-label="Level Performance Summary" hidden>
+        <section id="phase17-summary" class="screen-overlay screen-modal phase17-summary" aria-label="Level Performance Summary" hidden>
           <div class="modal-card modal-card--wide glass-panel">
             <div class="modal-badge modal-badge--emerald">PHASE 17 · PERFORMANCE SUMMARY</div>
             <h2 class="modal-title">Level Performance Summary</h2>
-
             <div class="phase17-summary-header">
               <div id="phase17-summary-grade"></div>
               <div id="phase17-summary-stars" class="phase17-stars" aria-label="Star rating"></div>
               <div id="phase17-summary-score" class="phase17-total-score">0 pts</div>
               <div id="phase17-summary-max" class="phase17-summary-max">out of 0 pts</div>
             </div>
-
             <div class="phase17-summary-body">
               <div id="phase17-summary-breakdown" class="phase17-breakdown"></div>
               <div id="phase17-summary-education" class="phase17-education-stack"></div>
             </div>
-
             <div class="modal-actions modal-actions--row">
-              <button type="button" id="phase17-summary-close"
-                      class="menu-btn menu-btn--primary menu-btn--compact">
+              <button type="button" id="phase17-summary-close" class="menu-btn menu-btn--primary menu-btn--compact">
                 <span class="menu-btn-text"><strong>Continue</strong></span>
               </button>
             </div>
           </div>
         </section>
 
-        <!-- Standalone education modal -->
-        <section id="phase17-education-modal" class="screen-overlay screen-modal phase17-education-modal"
-                 aria-label="Educational Reference" hidden>
+        <section id="phase17-education-modal" class="screen-overlay screen-modal phase17-education-modal" aria-label="Educational Reference" hidden>
           <div class="modal-card modal-card--wide glass-panel">
             <div class="modal-badge">PHASE 17 · LEARNING REFERENCE</div>
             <h2 class="modal-title">Micrometer &amp; Bridge Measurement</h2>
             <div id="phase17-education-body" class="phase17-education-stack"></div>
             <div class="modal-actions">
-              <button type="button" id="phase17-education-close"
-                      class="menu-btn menu-btn--primary menu-btn--compact">
+              <button type="button" id="phase17-education-close" class="menu-btn menu-btn--primary menu-btn--compact">
                 <span class="menu-btn-text"><strong>Close</strong></span>
               </button>
             </div>
           </div>
         </section>
 
-        <!-- =================================================================
-             Phase 18: Audio & Visual Improvements
-             ================================================================= -->
+        <div id="phase18-live-region" class="sr-only" aria-live="polite"></div>
 
-        <!-- Hidden live regions for screen readers announcing audio events -->
-        <div id="phase18-live-region" class="sr-only" aria-live="polite"
-             style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);"></div>
-
-        <!-- =================================================================
-             Phase 19: Testing & Optimization
-             ================================================================= -->
-
-        <!-- Perf HUD canvas — created dynamically by phase19.js and injected
-             here as a mount point (Ctrl+Shift+P toggles visibility). -->
         <div id="phase19-perf-host" class="phase19-perf-host" aria-hidden="true"></div>
-
-        <!-- Test results summary toast (auto-shown briefly after boot test run) -->
         <div id="phase19-test-toast" class="phase19-test-toast" role="status" aria-live="polite" hidden></div>
 
         <noscript><div class="noscript-banner">JavaScript is required to run Cable-Sheave Calibration Challenge.</div></noscript>
       </section>
     </main>
+
+    <!-- Phase 20: fail-fast module check + game loop guard -->
+    <script>
+      window.__startGameLoop = window.__startGameLoop || function () {
+        if (window.__loopStarted) return;
+        window.__loopStarted = true;
+        if (typeof window.__bootGame === "function") {
+          try { window.__bootGame(); } catch (e) { console.error("[boot]", e); }
+        }
+      };
+
+      window.addEventListener("load", function () {
+        const required = [
+          "AdjustableBridge", "Marble", "Micrometer", "Micrometer2",
+          "Switches", "Mirrors", "Wind", "Levels"
+        ];
+        const missing = required.filter(function (name) {
+          return typeof window[name] === "undefined";
+        });
+        if (missing.length > 0) {
+          const msg = "Missing game modules: " + missing.join(", ") +
+            ". Check that all <script> files loaded (no 404s).";
+          console.error(msg);
+          const banner = document.createElement("div");
+          banner.textContent = msg;
+          banner.style.cssText =
+            "position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);" +
+            "background:#7f1d1d;color:#fff;padding:16px 24px;border-radius:8px;" +
+            "font:700 14px Segoe UI,sans-serif;z-index:99999;max-width:80vw;text-align:center;";
+          document.body.appendChild(banner);
+          return;
+        }
+        window.__startGameLoop();
+      });
+    </script>
 
     <script src="levels/levels.js"></script>
     <script src="wind.js"></script>

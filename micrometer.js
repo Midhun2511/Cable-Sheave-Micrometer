@@ -165,10 +165,6 @@
       if (!canvasEl) return;
       state.canvas = canvasEl;
       state.ctx = canvasEl.getContext("2d");
-      /* Bind can run before attach(), so flip initialized here to keep
-         update()/draw() live even when the host attaches later. */
-      state.initialized = true;
-      shared.initialized = true;
       resizeCanvas();
       bindMouse();
       draw();
@@ -330,6 +326,7 @@
       if (!AB) return;
       const ids = state.bridgeIds || [];
       if (ids.length === 0) {
+        // No chain binding — fall back to selected bridge
         try { AB.nudgeDeckMicrons(deltaMicrons); } catch (_e) {}
         return;
       }
@@ -352,12 +349,16 @@
      * nudge() — accepts BOTH call shapes:
      *   nudge(stepMM)                 ← Phase 6 (mm)
      *   nudge(channel, deltaMicrons)  ← Phase 12 (microns, channel-first)
+     * The second argument being a number and the first being 0/1 selects the
+     * Phase-12 path.
      */
     function nudge(a, b) {
       if (typeof b === "number") {
+        // Phase 12: nudge(channel, deltaMicrons)
         const channel = a;
         const deltaMicrons = b;
         if (channel === state.channelId) {
+          // If this instance owns the channel, apply via chain (if bound) or MM path
           if (state.bridgeIds && state.bridgeIds.length > 0) {
             applyChainNudge(deltaMicrons);
           } else {
@@ -366,6 +367,7 @@
         }
         return;
       }
+      // Phase 6: nudge(stepMM)
       nudgeMM(a);
     }
 
@@ -695,12 +697,8 @@
         state.bridgeIds = [];
         state.chainGroup = null;
       }
-      /* Preserve the running channel value if we already have a live bridge
-         reading; only zero it when there is nothing to sync from. */
-      if (!resolveBridge()) {
-        channelBindings[state.channelId].valueMm = 0;
-        state.valueMm = 0;
-      }
+      channelBindings[state.channelId].valueMm = 0;
+      state.valueMm = 0;
       syncFromBridge();
     }
 
@@ -750,4 +748,70 @@
   globalScope.Micrometer = primary;
   globalScope.Micrometer2 = secondary;
   globalScope.MicrometerCFG = CFG;
+})(window);
+/**
+ * micrometer.js — Phase 6/8/10/13 micrometer system
+ */
+(function initializeMicrometer(globalScope) {
+  "use strict";
+
+  const state = {
+    channels: [],
+    activeChannel: 0,
+    getLevel: null,
+    initialized: false
+  };
+
+  function attach(host) {
+    state.getLevel = host && host.getLevel ? host.getLevel : null;
+    state.initialized = true;
+    rebuild();
+  }
+
+  function rebuild() {
+    const level = state.getLevel ? state.getLevel() : null;
+    const count = (level && level.initialMicrometers) || 1;
+    state.channels = [];
+    for (let i = 0; i < count; i += 1) {
+      state.channels.push({
+        id: `M${i + 1}`,
+        valueMm: 0,
+        targetMm: 0,
+        fineStep: 0.005,
+        coarseStep: 0.050,
+        state: "OK"
+      });
+    }
+    state.activeChannel = 0;
+  }
+
+  function getChannels() { return state.channels; }
+  function getActiveChannel() { return state.channels[state.activeChannel] || null; }
+  function selectChannel(delta) {
+    if (state.channels.length === 0) return;
+    state.activeChannel = (state.activeChannel + delta + state.channels.length) % state.channels.length;
+  }
+
+  function nudge(deltaMicrons, channelIndex) {
+    const ch = state.channels[channelIndex == null ? state.activeChannel : channelIndex];
+    if (!ch) return;
+    ch.valueMm += deltaMicrons / 1000;
+  }
+  function coarseUp() { nudge(50); }
+  function coarseDown() { nudge(-50); }
+  function fineUp() { nudge(5); }
+  function fineDown() { nudge(-5); }
+  function zero() {
+    const ch = getActiveChannel();
+    if (ch) ch.valueMm = 0;
+  }
+
+  function update(dt) { /* no-op placeholder for animations */ }
+  function render(ctx) { /* optional dial rendering */ }
+
+  globalScope.Micrometer = {
+    attach, rebuild, update, render,
+    getChannels, getActiveChannel, selectChannel,
+    nudge, coarseUp, coarseDown, fineUp, fineDown, zero
+  };
 })(window);
