@@ -30,7 +30,13 @@
       .release-marble-btn:disabled { opacity: 0.45; cursor: not-allowed; }
       .screen-overlay[hidden] { display: none !important; }
 
-      /* Controls cheatsheet layout (added — modal previously had no content) */
+      /* Phase 14: mirror dock styling */
+      .mirror-node-panel { background: rgba(56, 189, 248, 0.08);
+        border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 7px; padding: 5px 7px;
+        display: flex; flex-direction: column; gap: 4px; }
+      .dock-badge--mirror { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
+
+      /* Controls cheatsheet layout */
       .controls-cheatsheet { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px;
         margin: 6px 0 14px; text-align: left; }
       .controls-cheatsheet h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.12em;
@@ -52,7 +58,7 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 13</span>
+            <span class="phase-badge">PHASE 14</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
@@ -89,9 +95,9 @@
             <span class="target-metric__label">BRIDGE NODE</span>
             <strong class="target-metric__value" id="target-node-readout">UNSAFE</strong>
           </div>
-          <div class="target-metric is-hidden" id="target-metric-mirrors" hidden>
+          <div class="target-metric" id="target-metric-mirrors">
             <span class="target-metric__label">MIRRORS · 45°</span>
-            <strong class="target-metric__value" id="target-mirrors-readout">0 / 3</strong>
+            <strong class="target-metric__value" id="target-mirrors-readout">0 / 0</strong>
           </div>
           <div class="target-metric is-hidden" id="target-metric-wind" hidden>
             <span class="target-metric__label">CROSSWIND</span>
@@ -178,6 +184,26 @@
                 </div>
                 <span id="dock-bridge-hint" class="dock-status">Commit to unlock marble</span>
               </div>
+
+              <div class="mirror-node-panel" aria-label="Mirror Panel Controls">
+                <div class="dock-tower-info">
+                  <span id="dock-mirror-badge" class="dock-badge dock-badge--mirror">M1</span>
+                  <div class="dock-tower-meta">
+                    <strong id="dock-mirror-angle" class="dock-offset">Angle: 0°</strong>
+                    <span id="dock-mirror-state" class="dock-status">STATE: IDLE</span>
+                  </div>
+                </div>
+                <div class="dock-row">
+                  <span id="dock-mirror-target" class="dock-status">Target: 45°</span>
+                  <span id="dock-mirror-aligned" class="dock-status">0 / 0 ALIGNED</span>
+                </div>
+                <div class="dock-nudge-controls" role="group" aria-label="Mirror Rotation Controls">
+                  <button type="button" id="btn-mirror-prev" class="dock-mini-btn" title="Previous Mirror ([)">&#9664;</button>
+                  <button type="button" id="btn-mirror-ccw" class="dock-mode-btn" title="Rotate -45° (N)">R-</button>
+                  <button type="button" id="btn-mirror-cw" class="dock-mode-btn" title="Rotate +45° (M)">R+</button>
+                  <button type="button" id="btn-mirror-next" class="dock-mini-btn" title="Next Mirror (])">&#9654;</button>
+                </div>
+              </div>
             </div>
           </aside>
 
@@ -241,7 +267,7 @@
               <div>
                 <h3>Bridges &amp; Nodes</h3>
                 <dl>
-                  <dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Select previous / next bridge</dd>
+                  <dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Select previous / next bridge or mirror</dd>
                   <dt><kbd>=</kbd> / <kbd>-</kbd></dt><dd>Raise / lower deck height</dd>
                   <dt><kbd>Q</kbd> / <kbd>E</kbd></dt><dd>Narrow / widen span</dd>
                   <dt><kbd>T</kbd> / <kbd>Y</kbd></dt><dd>Stiffen / loosen bridge</dd>
@@ -251,34 +277,34 @@
                 </dl>
               </div>
               <div>
+                <h3>Mirrors &amp; Switches</h3>
+                <dl>
+                  <dt><kbd>M</kbd> / <kbd>N</kbd></dt><dd>Rotate selected mirror +45° / −45°</dd>
+                  <dt>Click panel</dt><dd>Rotate that mirror +45° (debounced)</dd>
+                  <dt><kbd>F</kbd></dt><dd>Toggle selected switch (drives bound mirrors)</dd>
+                  <dt><kbd>X</kbd></dt><dd>Cycle switches</dd>
+                  <dt>Switch ON</dt><dd>Bound mirrors rotate +45°</dd>
+                  <dt>Switch OFF</dt><dd>Bound mirrors rotate −45°</dd>
+                </dl>
+              </div>
+              <div>
                 <h3>Micrometer &amp; Marble</h3>
                 <dl>
                   <dt><kbd>Z</kbd></dt><dd>Zero micrometer dial</dd>
                   <dt>Drag dial / wheel</dt><dd>Coarse &amp; fine thimble adjust</dd>
                   <dt><kbd>Shift</kbd>+<kbd>WASD</kbd></dt><dd>Fine micrometer nudge</dd>
                   <dt><kbd>G</kbd></dt><dd>Release marble onto bridge</dd>
-                  <dt><kbd>F</kbd></dt><dd>Toggle selected switch / mirror</dd>
-                  <dt><kbd>X</kbd></dt><dd>Cycle switches</dd>
-                </dl>
-              </div>
-              <div>
-                <h3>Simulation</h3>
-                <dl>
                   <dt><kbd>P</kbd> / <kbd>Space</kbd></dt><dd>Pause / resume</dd>
                   <dt><kbd>R</kbd></dt><dd>Restart current level</dd>
-                  <dt><kbd>H</kbd></dt><dd>Toggle telemetry HUD</dd>
-                  <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Jump to level 1–5 (preview)</dd>
-                  <dt><kbd>Esc</kbd></dt><dd>Open pause menu / close modal</dd>
-                  <dt><kbd>?</kbd> / <kbd>F1</kbd></dt><dd>Open this cheatsheet</dd>
                 </dl>
               </div>
               <div>
                 <h3>Calibration Flow</h3>
                 <dl>
                   <dt>1</dt><dd>Match target <em>width</em> and <em>deck height</em></dd>
-                  <dt>2</dt><dd>Wait for node status <strong>READY</strong></dd>
-                  <dt>3</dt><dd>Press <kbd>K</kbd> to commit the node</dd>
-                  <dt>4</dt><dd>Align mirrors (levels 4–5) to drop barrier</dd>
+                  <dt>2</dt><dd>Wait for node status <strong>READY</strong>, press <kbd>K</kbd></dd>
+                  <dt>3</dt><dd>Rotate mirrors to their target angles (45° steps)</dd>
+                  <dt>4</dt><dd>All mirrors <strong>ALIGNED</strong> releases the barrier</dd>
                   <dt>5</dt><dd>Press <kbd>G</kbd> to release marble</dd>
                   <dt>6</dt><dd>Guide marble to the summit gate</dd>
                 </dl>
@@ -384,6 +410,7 @@
             <p id="pause-level-subtitle" class="modal-subtitle">LVL-01 &middot; Alpine Valley Crossing</p>
             <div id="pause-calibration-summary" class="modal-stat-pill">0 / 1 Towers Within Tolerance</div>
             <div id="pause-bridge-summary" class="modal-stat-pill">0 / 1 Nodes SAFE</div>
+            <div id="pause-mirror-summary" class="modal-stat-pill">Mirrors: 0 / 0 Aligned</div>
             <div id="pause-micrometer-summary" class="modal-stat-pill">Micrometer: 0.000 mm</div>
             <nav class="modal-actions" aria-label="Pause Menu Options">
               <button type="button" id="pause-btn-resume" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Resume Simulation</strong></span></button>
@@ -407,7 +434,7 @@
               <div class="metric-box"><span>Towers Calibrated</span><strong id="complete-towers">1 / 1</strong></div>
               <div class="metric-box"><span>Calibration Nodes</span><strong id="complete-bridges">1 / 1</strong></div>
               <div class="metric-box"><span>Micrometer Precision</span><strong id="complete-micrometer">±5 µm</strong></div>
-              <div id="complete-extra-box" class="metric-box" hidden><span id="complete-extra-label">Mirror Relay</span><strong id="complete-extra-value">0 / 0</strong></div>
+              <div id="complete-extra-box" class="metric-box"><span id="complete-extra-label">Mirror Relay</span><strong id="complete-extra-value">0 / 0</strong></div>
             </div>
             <div class="modal-actions modal-actions--row">
               <button type="button" id="complete-btn-next" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Next Sector &#8594;</strong></span></button>
@@ -454,9 +481,6 @@
       </section>
     </main>
 
-    <!-- NOTE: phase13.js is loaded AFTER script.js. If script.js references
-         Phase13 exports at module-evaluation time (not inside handlers), swap
-         the two lines so phase13.js loads first. -->
     <script src="levels/levels.js"></script>
     <script src="wind.js"></script>
     <script src="marble.js"></script>

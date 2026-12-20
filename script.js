@@ -1,7 +1,7 @@
 /**
  * script.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Engine (Phase 1–13)
+ * Cable-Sheave Calibration Challenge — Engine (Phase 1–14)
  */
 
 (function initializeGame(globalScope) {
@@ -84,6 +84,15 @@
     el.hidden = false;
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => { el.hidden = true; }, durationMs || 2200);
+  }
+
+  /* Optional audio stub — no-op if no audio engine is present. */
+  function playTone(freq, dur, type) {
+    try {
+      if (globalScope.AudioEngine && globalScope.AudioEngine.playTone) {
+        globalScope.AudioEngine.playTone(freq, dur, type);
+      }
+    } catch (_e) { /* ignore */ }
   }
 
   // ===========================================================================
@@ -222,7 +231,118 @@
   }
 
   // ===========================================================================
-  // 7. createLevelRuntime
+  // 7. Mirror-system facade (Phase 14)
+  //    Works with either `window.Mirrors` (Phase 14 module) or any legacy
+  //    `window.MirrorSystem` / `window.MirrorPanels` implementation.
+  // ===========================================================================
+  function getMirrorModule() {
+    if (globalScope.Mirrors) return globalScope.Mirrors;
+    if (globalScope.MirrorSystem) return globalScope.MirrorSystem;
+    if (globalScope.MirrorPanels) return globalScope.MirrorPanels;
+    return null;
+  }
+
+  function mirrorsAllAligned() {
+    const level = game.level;
+    if (!level || !level.mirrors || level.mirrors.length === 0) return true;
+    const M = getMirrorModule();
+    if (!M) return true;
+    if (typeof M.isAllAligned === "function") return M.isAllAligned();
+    if (typeof M.allMirrorsAligned === "function") return M.allMirrorsAligned();
+    if (typeof M.allAligned === "function") return M.allAligned();
+    return true;
+  }
+
+  function mirrorsAlignedCount() {
+    const M = getMirrorModule();
+    if (!M) return 0;
+    if (typeof M.getAlignedCount === "function") return M.getAlignedCount();
+    if (typeof M.countAligned === "function") return M.countAligned();
+    if (typeof M.alignedCount === "function") return M.alignedCount();
+    return 0;
+  }
+
+  function mirrorsTotalCount() {
+    const level = game.level;
+    return level && Array.isArray(level.mirrors) ? level.mirrors.length : 0;
+  }
+
+  function mirrorSelected() {
+    const M = getMirrorModule();
+    if (!M) return null;
+    if (typeof M.getSelected === "function") return M.getSelected();
+    return null;
+  }
+
+  function mirrorRotateSelected(steps) {
+    const M = getMirrorModule();
+    if (!M) return false;
+    const sel = mirrorSelected();
+    if (!sel) return false;
+    if (typeof M.rotateMirror === "function") {
+      M.rotateMirror(sel.id, steps);
+      return true;
+    }
+    if (typeof M.toggleMirror === "function") {
+      M.toggleMirror(sel.id);
+      return true;
+    }
+    return false;
+  }
+
+  function mirrorSelectDelta(delta) {
+    const M = getMirrorModule();
+    if (!M || typeof M.selectMirror !== "function") return;
+    M.selectMirror(delta);
+  }
+
+  function mirrorHandleClick(x, y) {
+    const M = getMirrorModule();
+    if (!M) return false;
+    if (typeof M.handleClick === "function") return M.handleClick(x, y);
+    if (typeof M.hitTestMirror === "function") {
+      const hit = M.hitTestMirror(x, y);
+      if (hit && hit.mirror) {
+        if (typeof M.toggleMirror === "function") M.toggleMirror(hit.mirror.id);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function mirrorHitTest(x, y) {
+    const M = getMirrorModule();
+    if (!M || typeof M.hitTestMirror !== "function") return null;
+    return M.hitTestMirror(x, y);
+  }
+
+  function mirrorAttach(host) {
+    const M = getMirrorModule();
+    if (!M) return;
+    if (typeof M.attach === "function") M.attach(host);
+  }
+
+  function mirrorRebuild(options) {
+    const M = getMirrorModule();
+    if (!M) return;
+    if (typeof M.rebuild === "function") M.rebuild(options);
+    else if (typeof M.attach === "function") M.attach(makeHost());
+  }
+
+  function mirrorUpdate(dt) {
+    const M = getMirrorModule();
+    if (M && typeof M.update === "function") M.update(dt, { pollSwitches: false });
+  }
+
+  function mirrorRender(ctx, isGameplay, interaction) {
+    const M = getMirrorModule();
+    if (M && typeof M.render === "function") {
+      M.render(ctx, isGameplay, interaction);
+    }
+  }
+
+  // ===========================================================================
+  // 8. createLevelRuntime
   // ===========================================================================
   function createLevelRuntime(input) {
     const level = normalizeLevel(resolveLevel(input));
@@ -249,7 +369,7 @@
   }
 
   // ===========================================================================
-  // 8. Game state initialization
+  // 9. Game state initialization
   // ===========================================================================
   function createInitialGameState() {
     const idx = 0;
@@ -262,7 +382,7 @@
   }
 
   // ===========================================================================
-  // 9. Subsystem wiring
+  // 10. Subsystem wiring
   // ===========================================================================
   function makeHost() {
     return {
@@ -270,10 +390,38 @@
       getTerrainYAt,
       getBridgeYAt,
       getWindMotion,
+      getSwitchState: (switchId) => {
+        if (globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.getSwitchState) {
+          return globalScope.InteractiveSwitches.getSwitchState(switchId);
+        }
+        if (globalScope.Switches && globalScope.Switches.getSwitchState) {
+          return globalScope.Switches.getSwitchState(switchId);
+        }
+        return null;
+      },
       onToggle: (sw) => {
         if (sw && sw.kind === "mirror") {
           showToast(`Mirror relay ${sw.code} toggled`);
         }
+      },
+      onMirrorRotated: (mirror, newAngleDeg) => {
+        playTone(420, 0.05, "triangle");
+        updateMirrorHud();
+      },
+      onMirrorAligned: (mirror) => {
+        showToast(`${mirror.code} aligned at ${Math.round(mirror.angleDeg)}°`);
+        updateMirrorHud();
+      },
+      onMirrorMisaligned: () => {
+        updateMirrorHud();
+      },
+      onAllAligned: () => {
+        showToast("All mirrors aligned — barrier released");
+        updateMirrorHud();
+      },
+      onBarrierRelease: () => {
+        const Sw = globalScope.InteractiveSwitches || globalScope.Switches;
+        if (Sw && typeof Sw.releaseBarrier === "function") Sw.releaseBarrier();
       }
     };
   }
@@ -322,22 +470,33 @@
     if (globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.attach) {
       globalScope.InteractiveSwitches.attach(host);
     }
-    /* MirrorSystem.attach expects a HOST object (with getLevel), not the level. */
-    if (globalScope.MirrorSystem && globalScope.MirrorSystem.attach) {
-      globalScope.MirrorSystem.attach(host);
-    } else if (globalScope.MirrorPanels && globalScope.MirrorPanels.attach) {
-      globalScope.MirrorPanels.attach(host);
-    }
+    /* Phase 14: attach mirror system with the same host. */
+    mirrorAttach(host);
     if (globalScope.Micrometer && globalScope.Micrometer.attach) {
       globalScope.Micrometer.attach(host);
     }
     if (globalScope.Wind && globalScope.Wind.attach) {
       globalScope.Wind.attach(host);
     }
+
+    /* Phase 14: wire switch toggles → mirror rotations (only if a switch
+       module exposes an `onToggle` hook). */
+    const Sw = globalScope.InteractiveSwitches || globalScope.Switches;
+    if (Sw && typeof Sw.onToggle === "function" && !Sw.__mirrorHooked) {
+      const prev = Sw.onToggle;
+      Sw.onToggle = function (switchId, isOn) {
+        if (typeof prev === "function") prev.call(this, switchId, isOn);
+        const M = getMirrorModule();
+        if (M && typeof M.handleSwitchToggle === "function") {
+          M.handleSwitchToggle(switchId, isOn);
+        }
+      };
+      Sw.__mirrorHooked = true;
+    }
   }
 
   // ===========================================================================
-  // 10. Level loading
+  // 11. Level loading
   // ===========================================================================
   function loadLevel(input) {
     const level = normalizeLevel(resolveLevel(input));
@@ -365,13 +524,8 @@
     if (globalScope.Marble && globalScope.Marble.reset) {
       globalScope.Marble.reset();
     }
-    /* MirrorSystem.attach expects a HOST object, not the level. */
-    const host = makeHost();
-    if (globalScope.MirrorSystem && globalScope.MirrorSystem.attach) {
-      globalScope.MirrorSystem.attach(host);
-    } else if (globalScope.MirrorPanels && globalScope.MirrorPanels.attach) {
-      globalScope.MirrorPanels.attach(host);
-    }
+    /* Phase 14: rebuild mirrors against the new level. */
+    mirrorRebuild();
 
     const caption = $("hud-level-caption");
     if (caption) caption.textContent = `${level.code} · ${level.name}`;
@@ -382,10 +536,11 @@
     });
 
     updateHUD();
+    updateMirrorHud();
   }
 
   // ===========================================================================
-  // 11. Screen navigation
+  // 12. Screen navigation
   // ===========================================================================
   function setScreen(name) {
     game.screen = name;
@@ -415,7 +570,7 @@
   }
 
   // ===========================================================================
-  // 12. Main loop
+  // 13. Main loop
   // ===========================================================================
   function startLoop() {
     if (game.running) return;
@@ -445,7 +600,7 @@
   }
 
   // ===========================================================================
-  // 13. Update
+  // 14. Update
   // ===========================================================================
   function update(dt) {
     game.elapsed += dt;
@@ -474,6 +629,9 @@
       });
     }
 
+    /* Phase 14: advance mirror animations. */
+    mirrorUpdate(dt);
+
     if (globalScope.Micrometer && globalScope.Micrometer.update) {
       globalScope.Micrometer.update(dt);
     }
@@ -495,6 +653,7 @@
 
     updateCheckpoints();
     updateHUD();
+    updateMirrorHud();
   }
 
   function updateMovingSections(t) {
@@ -543,23 +702,14 @@
   function tryFinishLevel() {
     if (game.completed || game.failed) return;
     const AB = globalScope.AdjustableBridge;
-    const MS = globalScope.MirrorSystem;
-    const MP = globalScope.MirrorPanels;
     const level = game.level;
 
     const calibrationOk = AB ? AB.isCalibrationSafe() : true;
-    const mirrorsOk = (() => {
-      if (!level.mirrors || level.mirrors.length === 0) return true;
-      if (MS && MS.allMirrorsAligned) return MS.allMirrorsAligned();
-      if (MS && MS.allAligned) return MS.allAligned();
-      if (MP && MP.allAligned) return MP.allAligned();
-      return true;
-    })();
+    const mirrorsOk = mirrorsAllAligned();
 
     if (calibrationOk && mirrorsOk) {
       onLevelComplete();
     } else if (!game.finishWarned) {
-      /* Only warn once per goal entry so we don't spam the toast every frame. */
       game.finishWarned = true;
       showToast("Calibration or mirrors incomplete — cannot finish");
     }
@@ -572,8 +722,6 @@
 
     const level = game.level;
     const AB = globalScope.AdjustableBridge;
-    const MS = globalScope.MirrorSystem;
-    const MP = globalScope.MirrorPanels;
 
     const titleEl = $("complete-level-title");
     if (titleEl) titleEl.textContent = level.completion.title || `${level.name} Complete!`;
@@ -596,17 +744,13 @@
 
     const extraBox = $("complete-extra-box");
     if (extraBox) {
-      const hasMirrors = (level.mirrors || []).length > 0;
+      const hasMirrors = mirrorsTotalCount() > 0;
       extraBox.hidden = !hasMirrors;
       if (hasMirrors) {
         const labelEl = $("complete-extra-label");
         if (labelEl) labelEl.textContent = "Mirrors Aligned";
         const valEl = $("complete-extra-value");
-        const aligned = MS && MS.countAligned ? MS.countAligned()
-          : (MS && MS.alignedCount ? MS.alignedCount()
-          : (MP && MP.alignedCount ? MP.alignedCount() : 0));
-        const total = (level.mirrors || []).length;
-        if (valEl) valEl.textContent = `${aligned} / ${total}`;
+        if (valEl) valEl.textContent = `${mirrorsAlignedCount()} / ${mirrorsTotalCount()}`;
       }
     }
 
@@ -653,13 +797,7 @@
 
     const mirrorsEl = $("failed-mirrors");
     if (mirrorsEl) {
-      const MS = globalScope.MirrorSystem;
-      const MP = globalScope.MirrorPanels;
-      const aligned = MS && MS.countAligned ? MS.countAligned()
-        : (MS && MS.alignedCount ? MS.alignedCount()
-        : (MP && MP.alignedCount ? MP.alignedCount() : 0));
-      const total = (game.level.mirrors || []).length;
-      mirrorsEl.textContent = `${aligned} / ${total}`;
+      mirrorsEl.textContent = `${mirrorsAlignedCount()} / ${mirrorsTotalCount()}`;
     }
 
     setScreen("LEVEL_FAILED");
@@ -677,7 +815,7 @@
   }
 
   // ===========================================================================
-  // 14. Render
+  // 15. Render
   // ===========================================================================
   function render() {
     const ctx = game.ctx;
@@ -698,20 +836,14 @@
     renderCheckpoints(ctx, game.level);
     renderFinalDestination(ctx, game.level);
 
-    /* MirrorSystem.render expects (ctx, isGameplay, interactionState). */
-    if (globalScope.MirrorSystem && globalScope.MirrorSystem.render) {
-      globalScope.MirrorSystem.render(ctx, true, {
-        hoverTarget: game.hoverTarget,
-        activeDrag: game.activeDrag,
-        elapsed: game.elapsed
-      });
-    } else if (globalScope.MirrorPanels && globalScope.MirrorPanels.render) {
-      globalScope.MirrorPanels.render(ctx, true, {
-        hoverTarget: game.hoverTarget,
-        activeDrag: game.activeDrag,
-        elapsed: game.elapsed
-      });
-    }
+    /* Phase 14: mirror panels render behind the bridge deck so cables can
+       cross over them. */
+    mirrorRender(ctx, true, {
+      hoverTarget: game.hoverTarget,
+      activeDrag: game.activeDrag,
+      elapsed: game.elapsed,
+      tutorialHighlight: ""
+    });
 
     if (globalScope.AdjustableBridge && globalScope.AdjustableBridge.render) {
       const damperOn = globalScope.InteractiveSwitches && globalScope.InteractiveSwitches.isDamperOn
@@ -812,7 +944,7 @@
       r: 34
     };
     if (!dest) return;
-    const ready = isCalibrationReady() && isMirrorsReady();
+    const ready = isCalibrationReady() && mirrorsAllAligned();
     ctx.save();
     ctx.strokeStyle = ready ? "#10b981" : "#f59e0b";
     ctx.lineWidth = 3;
@@ -863,28 +995,14 @@
   }
 
   // ===========================================================================
-  // 15. HUD updates
+  // 16. HUD updates
   // ===========================================================================
   function isCalibrationReady() {
     if (!globalScope.AdjustableBridge) return true;
     return globalScope.AdjustableBridge.isCalibrationSafe();
   }
-  function isMirrorsReady() {
-    const level = game.level;
-    if (!level || !level.mirrors || level.mirrors.length === 0) return true;
-    if (globalScope.MirrorSystem && globalScope.MirrorSystem.allMirrorsAligned) {
-      return globalScope.MirrorSystem.allMirrorsAligned();
-    }
-    if (globalScope.MirrorSystem && globalScope.MirrorSystem.allAligned) {
-      return globalScope.MirrorSystem.allAligned();
-    }
-    if (globalScope.MirrorPanels && globalScope.MirrorPanels.allAligned) {
-      return globalScope.MirrorPanels.allAligned();
-    }
-    return true;
-  }
   function canReleaseMarble() {
-    return isCalibrationReady() && isMirrorsReady() && !game.marbleReleased;
+    return isCalibrationReady() && mirrorsAllAligned() && !game.marbleReleased;
   }
 
   function updateHUD() {
@@ -917,15 +1035,10 @@
       nodeEl.textContent = sel.calibration.status;
     }
 
-    const hasMirrors = (level.mirrors || []).length > 0;
+    const hasMirrors = mirrorsTotalCount() > 0;
     if (mirrorsBox) mirrorsBox.classList.toggle("is-hidden", !hasMirrors);
     if (hasMirrors && mirrorsEl) {
-      const MS = globalScope.MirrorSystem;
-      const MP = globalScope.MirrorPanels;
-      const aligned = MS && MS.countAligned ? MS.countAligned()
-        : (MS && MS.alignedCount ? MS.alignedCount()
-        : (MP && MP.alignedCount ? MP.alignedCount() : 0));
-      mirrorsEl.textContent = `${aligned} / ${level.mirrors.length}`;
+      mirrorsEl.textContent = `${mirrorsAlignedCount()} / ${mirrorsTotalCount()}`;
     }
 
     const hasWind = (level.windZones || []).length > 0;
@@ -958,6 +1071,7 @@
     updateBridgeDock();
     updateSwitchDock();
     updateMarbleDock();
+    updateMirrorHud();
   }
 
   function updateBridgeDock() {
@@ -1030,6 +1144,36 @@
     }
   }
 
+  /* Phase 14: mirror HUD refresh — reads from the mirror module facade. */
+  function updateMirrorHud() {
+    const alignedEl = $("dock-mirror-aligned");
+    const targetEl = $("target-mirrors-readout");
+    const pauseEl = $("pause-mirror-summary");
+    const extraEl = $("complete-extra-value");
+    const failedEl = $("failed-mirrors");
+
+    const aligned = mirrorsAlignedCount();
+    const total = mirrorsTotalCount();
+
+    if (alignedEl) alignedEl.textContent = `${aligned} / ${total} ALIGNED`;
+    if (targetEl) targetEl.textContent = `${aligned} / ${total}`;
+    if (pauseEl) pauseEl.textContent = `Mirrors: ${aligned} / ${total} Aligned`;
+    if (extraEl && total > 0) extraEl.textContent = `${aligned} / ${total}`;
+    if (failedEl) failedEl.textContent = `${aligned} / ${total}`;
+
+    const sel = mirrorSelected();
+    if (sel) {
+      const badge = $("dock-mirror-badge");
+      const angle = $("dock-mirror-angle");
+      const stateEl = $("dock-mirror-state");
+      const tgt = $("dock-mirror-target");
+      if (badge) badge.textContent = sel.code || "M";
+      if (angle) angle.textContent = `Angle: ${Math.round(sel.angleDeg || 0)}°`;
+      if (stateEl) stateEl.textContent = `STATE: ${sel.state || "IDLE"}`;
+      if (tgt) tgt.textContent = `Target: ${Math.round(sel.targetAngleDeg || 0)}°`;
+    }
+  }
+
   function updateMainMenu() {
     const progressEl = $("menu-progress-pill");
     const nextEl = $("menu-next-sector-pill");
@@ -1094,6 +1238,10 @@
       const m = globalScope.AdjustableBridge.computeMetrics();
       bridgeSummary.textContent = `${m.calibratedCount} / ${m.total} Nodes SAFE`;
     }
+    const mirrorSummary = $("pause-mirror-summary");
+    if (mirrorSummary) {
+      mirrorSummary.textContent = `Mirrors: ${mirrorsAlignedCount()} / ${mirrorsTotalCount()} Aligned`;
+    }
   }
 
   function updateCompleteSummary() {
@@ -1104,7 +1252,7 @@
   }
 
   // ===========================================================================
-  // 16. Input handlers
+  // 17. Input handlers
   // ===========================================================================
   function onKeyDown(e) {
     const key = e.key;
@@ -1129,8 +1277,18 @@
     const Sw = globalScope.InteractiveSwitches;
     const M = globalScope.Marble;
 
-    if (key === "[") { AB && AB.selectBridge(-1); updateHUD(); }
-    if (key === "]") { AB && AB.selectBridge(1); updateHUD(); }
+    if (key === "[") {
+      if (mirrorSelected()) mirrorSelectDelta(-1);
+      else AB && AB.selectBridge(-1);
+      updateHUD();
+      return;
+    }
+    if (key === "]") {
+      if (mirrorSelected()) mirrorSelectDelta(1);
+      else AB && AB.selectBridge(1);
+      updateHUD();
+      return;
+    }
 
     if (key === "=" || key === "+") { AB && AB.raiseDeck(); updateHUD(); }
     if (key === "-" || key === "_") { AB && AB.lowerDeck(); updateHUD(); }
@@ -1174,11 +1332,24 @@
     if (key === "l" || key === "L") { M && M.setInput("right", true, "key"); }
     if (key === "i" || key === "I") { M && M.hopOnce(); }
     if (key === "b" || key === "B") { M && M.reset(); }
+
+    /* Phase 14: mirror rotation keys use M / N (distinct from drive-mode M
+       by checking whether a mirror is selected; fall back to drive-mode). */
     if (key === "m" || key === "M") {
+      if (mirrorSelected() && !e.shiftKey) {
+        if (mirrorRotateSelected(1)) { updateMirrorHud(); return; }
+      }
       if (M) {
         const next = !M.isDriveMode();
         M.setDriveMode(next);
         showToast(`Drive mode ${next ? "ON" : "OFF"}`);
+      }
+    }
+    if (key === "n" || key === "N") {
+      if (mirrorSelected()) {
+        mirrorRotateSelected(-1);
+        updateMirrorHud();
+        return;
       }
     }
 
@@ -1244,6 +1415,14 @@
     game.pointer.y = (e.clientY - rect.top) * scaleY;
     game.pointer.down = true;
 
+    /* Phase 14: mirror panel clicks are handled first so they can't be
+       swallowed by bridge hit-testing. Debounce lives inside the mirror
+       module, so one click = one 45° step. */
+    if (mirrorHandleClick(game.pointer.x, game.pointer.y)) {
+      updateMirrorHud();
+      return;
+    }
+
     const target = computeHoverTarget(game.pointer.x, game.pointer.y);
     if (!target) return;
 
@@ -1306,6 +1485,11 @@
   }
 
   function computeHoverTarget(x, y) {
+    /* Phase 14: mirror panels take priority for hover so the cursor reflects
+       their interactive state. */
+    const mirrorHit = mirrorHitTest(x, y);
+    if (mirrorHit) return { type: "mirror-panel", index: mirrorHit.index, mirror: mirrorHit.mirror };
+
     if (globalScope.InteractiveSwitches) {
       const gateHit = globalScope.InteractiveSwitches.hitTestReleaseGate
         ? globalScope.InteractiveSwitches.hitTestReleaseGate(x, y) : false;
@@ -1322,7 +1506,7 @@
   }
 
   // ===========================================================================
-  // 17. Play / pause / restart
+  // 18. Play / pause / restart
   // ===========================================================================
   function startPlaying() {
     game.paused = false;
@@ -1347,7 +1531,7 @@
   }
 
   // ===========================================================================
-  // 18. UI wiring
+  // 19. UI wiring
   // ===========================================================================
   function wireUI() {
     $("menu-btn-play")?.addEventListener("click", () => {
@@ -1463,6 +1647,12 @@
       });
     });
 
+    /* Phase 14: mirror dock buttons */
+    $("btn-mirror-prev")?.addEventListener("click", () => { mirrorSelectDelta(-1); updateMirrorHud(); });
+    $("btn-mirror-next")?.addEventListener("click", () => { mirrorSelectDelta(1); updateMirrorHud(); });
+    $("btn-mirror-cw")?.addEventListener("click", () => { mirrorRotateSelected(1); updateMirrorHud(); });
+    $("btn-mirror-ccw")?.addEventListener("click", () => { mirrorRotateSelected(-1); updateMirrorHud(); });
+
     $("btn-marble-left")?.addEventListener("pointerdown", () => globalScope.Marble?.setInput("left", true, "btn"));
     $("btn-marble-left")?.addEventListener("pointerup", () => globalScope.Marble?.setInput("left", false, "btn"));
     $("btn-marble-right")?.addEventListener("pointerdown", () => globalScope.Marble?.setInput("right", true, "btn"));
@@ -1510,7 +1700,7 @@
   }
 
   // ===========================================================================
-  // 19. Bootstrap
+  // 20. Bootstrap
   // ===========================================================================
   function initializeGame() {
     game.canvas = $("game-canvas");
@@ -1525,10 +1715,15 @@
     globalScope.getLevel = () => game.level;
     globalScope.setScreen = setScreen;
     globalScope.showToast = showToast;
+    globalScope.playTone = playTone;
     globalScope.unlockNextLevel = unlockNextLevel;
     globalScope.loadLevel = loadLevel;
     globalScope.restartLevel = restartLevel;
     globalScope.togglePause = togglePause;
+    globalScope.updateMirrorHud = updateMirrorHud;
+
+    /* Expose a small façade so external Phase 14 wiring (if any) can reach
+       the real internals instead of relying on undefined globals. */
     globalScope.Game = {
       state: game,
       CFG,
@@ -1537,7 +1732,22 @@
       restartLevel,
       togglePause,
       showToast,
-      getLevel: () => game.level
+      getLevel: () => game.level,
+      /* Phase 14 helpers */
+      mirrors: {
+        allAligned: mirrorsAllAligned,
+        alignedCount: mirrorsAlignedCount,
+        totalCount: mirrorsTotalCount,
+        selected: mirrorSelected,
+        rotateSelected: mirrorRotateSelected,
+        selectDelta: mirrorSelectDelta,
+        handleClick: mirrorHandleClick,
+        hitTest: mirrorHitTest,
+        rebuild: mirrorRebuild,
+        update: mirrorUpdate,
+        render: mirrorRender
+      },
+      updateMirrorHud
     };
 
     setScreen("MAIN_MENU");

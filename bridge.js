@@ -43,13 +43,13 @@
 
   const state = {
     bridges: [], selectedIndex: 0, host: null, initialized: false,
-    getLevel: null, getBridgeYAt: null, getTerrainYAt: null, getWindMotion: null
+    getLevel: null, getBridgeYAt: null, getTerrainYAt: null, getWindMotion: null,
+    getMirrors: null,
+    mirrorGateEnabled: false
   };
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
-  /* Shared clamp for spanExtra given the bridge's base half-span. Ensures
-     the *total* span (2*(halfBase + spanExtra)) stays within SPAN_MIN..SPAN_MAX. */
   function clampSpanExtra(b, spanExtraPx) {
     const halfBase = (b.anchorB.x - b.anchorA.x) * 0.5;
     const minExtra = Math.max(-halfBase, CFG.SPAN_MIN * 0.5 - halfBase);
@@ -63,6 +63,12 @@
     state.getBridgeYAt = host && host.getBridgeYAt ? host.getBridgeYAt : null;
     state.getTerrainYAt = host && host.getTerrainYAt ? host.getTerrainYAt : null;
     state.getWindMotion = host && host.getWindMotion ? host.getWindMotion : null;
+    state.getMirrors = host && host.getMirrors ? host.getMirrors : null;
+    state.mirrorGateEnabled = Boolean(
+      state.getMirrors &&
+      typeof globalScope.Mirrors !== "undefined" &&
+      globalScope.Mirrors.getMirrors
+    );
     state.initialized = true;
     rebuild();
   }
@@ -368,8 +374,6 @@
     if (b.calibration.liveReady && !b.calibration.chainLocked) {
       b.calibration.committed = true;
     }
-    /* Re-evaluate every node so downstream chained bridges unlock immediately
-       when this predecessor flips to SAFE, even when called outside the update loop. */
     state.bridges.forEach((other) => evaluateCalibrationNode(other));
     return b.calibration;
   }
@@ -386,6 +390,15 @@
     b.calibration.accuracyPct = 0;
     b.calibration.calibrated = false;
     state.bridges.forEach((other) => evaluateCalibrationNode(other));
+  }
+
+  // Phase 14: mirror gate
+  function areMirrorsAligned() {
+    if (!state.getMirrors) return true;
+    let mirrors = null;
+    try { mirrors = state.getMirrors(); } catch (_e) { mirrors = null; }
+    if (!Array.isArray(mirrors) || mirrors.length === 0) return true;
+    return mirrors.every((m) => m && m.aligned === true);
   }
 
   function computeMetrics() {
@@ -407,14 +420,16 @@
       allSafe: total > 0 && safe === total,
       allCalibrated: total > 0 && calibratedCount === total,
       calibratedCount,
+      mirrorsAligned: areMirrorsAligned(),
       accuracyPct: total > 0 ? Math.round(accuracySum / total) : 0 };
   }
 
   function isCalibrationSafe() {
     if (state.bridges.length === 0) return true;
     state.bridges.forEach((b) => evaluateCalibrationNode(b));
-    return state.bridges.every((b) =>
+    const bridgesSafe = state.bridges.every((b) =>
       b.calibration && b.calibration.status === "SAFE" && !b.calibration.chainLocked);
+    return bridgesSafe && areMirrorsAligned();
   }
 
   function getOverallAccuracyPct() {
@@ -626,7 +641,6 @@
     ctx.save();
     const label = c.chainLocked ? `${c.id} · LOCKED` : c.status === "READY" ? `${c.id} · COMMIT [K]` : `${c.id} · ${c.status}`;
     ctx.font = "600 10.5px 'Segoe UI', sans-serif";
-    /* Measure the label so long node IDs never overflow the chip. */
     const measuredW = ctx.measureText(label).width;
     const w = Math.max(132, Math.min(260, measuredW + 24));
     const h = 22;
@@ -694,6 +708,7 @@
     getDeckYOffsetMicrons, nudgeDeckMicrons,
     reportCalibrationReading, commitManualCalibration, clearCalibration,
     isCalibrationSafe, getOverallAccuracyPct, getChainStatus,
+    areMirrorsAligned,
     CFG
   };
 })(window);
