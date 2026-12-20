@@ -9,7 +9,9 @@
     TOLERANCE_SAFE: 6, TOLERANCE_WARN: 20,
     STABILITY_MAX: 100, STABILITY_MIN: 0,
     STABILITY_SAG_DECAY: 0.9, STABILITY_HIGH_STIFF_DECAY: 0.35, STABILITY_RECOVERY: 6.0,
+    STABILITY_WARN_ENTER: 20, STABILITY_WARN_EXIT: 25,
     MICRONS_PER_PIXEL: 1000,
+    ANCHOR_Y_OFFSET: -6, // unified hit-test / render offset (Bug M2)
     RAIL_COLOR_SAFE: "#10b981", RAIL_COLOR_WARN: "#f59e0b",
     RAIL_COLOR_UNSAFE: "#ef4444", RAIL_COLOR_UNKNOWN: "#94a3b8",
     GUIDE_COLOR: "#38bdf8", NODE_COLOR: "#a78bfa",
@@ -50,10 +52,11 @@
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+  // Bug M3: simplified + explicit [SPAN_MIN, SPAN_MAX] invariant
   function clampSpanExtra(b, spanExtraPx) {
     const halfBase = (b.anchorB.x - b.anchorA.x) * 0.5;
-    const minExtra = Math.max(-halfBase, CFG.SPAN_MIN * 0.5 - halfBase);
-    const maxExtra = Math.min(CFG.SPAN_MAX * 0.5 - halfBase, CFG.SPAN_MAX - halfBase);
+    const minExtra = CFG.SPAN_MIN * 0.5 - halfBase;
+    const maxExtra = CFG.SPAN_MAX * 0.5 - halfBase;
     return clamp(spanExtraPx, minExtra, maxExtra);
   }
 
@@ -116,6 +119,19 @@
       };
       if (typeof calibration.chainLocked !== "boolean") calibration.chainLocked = false;
 
+      // Bug J5: explicit reset of calibration state when !preserveState
+      if (!preserveState) {
+        calibration.committed = false;
+        calibration.calibrated = false;
+        calibration.status = "UNKNOWN";
+        calibration.liveStatus = "UNKNOWN";
+        calibration.liveReady = false;
+        calibration.measuredWidthPx = NaN;
+        calibration.measuredOffsetPx = NaN;
+        calibration.accuracyPct = 0;
+        calibration.chainLocked = false;
+      }
+
       return {
         id: src.id || `bridge-${idx + 1}`,
         index: idx, code: (src.code || `B${idx + 1}`).toString(), levelCode,
@@ -132,7 +148,11 @@
         current: { x1, y1, x2, y2, sag: src.sag || 0, deckY: centerY - deckOffset, widthPx: x2 - x1 },
         plankColor: src.plankColor || "#8b5e34",
         railColor: src.railColor || "#94a3b8",
-        calibration
+        calibration,
+        _stabilityWarn: false,          // Bug E7 hysteresis flag
+        _cachedLabel: null,             // Bug L2 label cache
+        _cachedLabelW: 0,
+        _cachedW: NaN, _cachedH: NaN
       };
     });
 
@@ -155,6 +175,7 @@
       b.windSwayY = motion && typeof motion.swayY === "number" ? motion.swayY : 0;
       b.windLoadMm = motion && typeof motion.windLoadMm === "number" ? motion.windLoadMm : 0;
       const movingPx = typeof b.movingOffsetPx === "number" ? b.movingOffsetPx : 0;
+      // 1 px === 1 mm model (matches MICRONS_PER_PIXEL = 1000)
       b.effectiveDeckOffset = b.deckOffset + b.windLoadMm + movingPx;
 
       const halfSpan = (b.anchorB.x - b.anchorA.x) * 0.5;
@@ -200,6 +221,7 @@
     });
   }
 
+  // Bug E7 fix: hysteresis on stability-induced WARN
   function updateStability(dt, damperActive) {
     const recoveryMult = damperActive ? 2.0 : 1.0;
     state.bridges.forEach((b) => {
@@ -209,11 +231,21 @@
         const overshoot = (b.errorPx - CFG.TOLERANCE_SAFE) / 100;
         delta -= CFG.STABILITY_SAG_DECAY * dt * (1 + overshoot * 4) * (damperActive ? 0.45 : 1);
       }
-      if (b.state === "SAFE") delta += CFG.STABILITY_RECOVERY * recoveryMult * dt;
+      // Only recover when SAFE *and* not in stability-induced WARN hysteresis
+      if (b.state === "SAFE" && !b._stabilityWarn) {
+        delta += CFG.STABILITY_RECOVERY * recoveryMult * dt;
+      }
       if (b.spanExtra > 60) delta -= 0.4 * dt * ((b.spanExtra - 60) / 40);
       b.stability = clamp(b.stability + delta, CFG.STABILITY_MIN, CFG.STABILITY_MAX);
-      if (b.stability < 20 && b.state === "SAFE") b.state = "WARN";
+
+      if (b.stability < CFG.STABILITY_WARN_ENTER && b.state === "SAFE") {
+        b.state = "WARN";
+        b._stabilityWarn = true;
+      }
       if (b.stability < 5) b.state = "UNSAFE";
+      if (b._stabilityWarn && b.stability >= CFG.STABILITY_WARN_EXIT) {
+        b._stabilityWarn = false;
+      }
     });
   }
 
@@ -255,14 +287,17 @@
     b.spanExtra = clampSpanExtra(b, spanExtraPx);
     recomputeGeometry(); applyToLevelBridges();
   }
+
+  // Bug M2 fix: unified anchor Y offset in hit-test
   function hitTest(x, y) {
     for (let i = 0; i < state.bridges.length; i += 1) {
       const b = state.bridges[i];
       const cur = b.current;
       const swayY = b.windSwayY || 0;
-      const leftDist = Math.hypot(x - cur.x1, y - (cur.y1 + swayY - 6));
+      const anchorY = cur.y1 + swayY + CFG.ANCHOR_Y_OFFSET;
+      const leftDist = Math.hypot(x - cur.x1, y - anchorY);
       if (leftDist <= 18) return { type: "bridge-span-left", index: i, bridge: b };
-      const rightDist = Math.hypot(x - cur.x2, y - (cur.y2 + swayY - 6));
+      const rightDist = Math.hypot(x - cur.x2, y - anchorY);
       if (rightDist <= 18) return { type: "bridge-span-right", index: i, bridge: b };
       const cx = (cur.x1 + cur.x2) * 0.5;
       const cy = cur.y1 + swayY - 30;
@@ -485,6 +520,26 @@
     return state.getBridgeYAt(levelBridge, x);
   }
 
+  // Bug L2 fix: cached label string + measured width
+  function getCachedTargetLabel(b, cur, ctx, laserGuideOn) {
+    const wDiff = Math.round(cur.widthPx - b.calibration.targetWidthPx);
+    const hDiff = (b.deckOffset - b.targetDeckOffset).toFixed(b.levelCode === "LVL-01" ? 3 : 1);
+    const label = laserGuideOn
+      ? `W:${Math.round(cur.widthPx)}/${b.calibration.targetWidthPx} (${wDiff >= 0 ? "+" : ""}${wDiff}) · H:${b.deckOffset.toFixed(3)}/${b.targetDeckOffset.toFixed(3)} (${Number(hDiff) >= 0 ? "+" : ""}${hDiff})`
+      : `TARGET W: ${b.calibration.targetWidthPx} px · H: ${b.targetDeckOffset.toFixed(3)} mm`;
+    const changed = !b._cachedLabel ||
+      b._cachedLabel !== label ||
+      Math.abs(b._cachedW - cur.widthPx) > 0.5 ||
+      Math.abs(b._cachedH - b.deckOffset) > 0.001;
+    if (changed) {
+      b._cachedLabel = label;
+      b._cachedLabelW = ctx.measureText(label).width + 12;
+      b._cachedW = cur.widthPx;
+      b._cachedH = b.deckOffset;
+    }
+    return { label: b._cachedLabel, width: b._cachedLabelW };
+  }
+
   function render(ctx, isGameplay, interactionState) {
     if (!state.initialized || state.bridges.length === 0) return;
     const hoverTarget = interactionState && interactionState.hoverTarget ? interactionState.hoverTarget : null;
@@ -593,18 +648,14 @@
           ctx.moveTo(tx2, guideY - 26); ctx.lineTo(tx2, guideY + 18);
           ctx.stroke(); ctx.setLineDash([]);
 
+          // Bug L2 fix: cached label + cached measured width
+          const { label: targetLabel, width: lw } = getCachedTargetLabel(b, cur, ctx, laserGuideOn);
           ctx.fillStyle = "rgba(10, 19, 31, 0.9)";
-          const wDiff = Math.round(cur.widthPx - b.calibration.targetWidthPx);
-          const hDiff = (b.deckOffset - b.targetDeckOffset).toFixed(b.levelCode === "LVL-01" ? 3 : 1);
-          const targetLabel = laserGuideOn
-            ? `W:${Math.round(cur.widthPx)}/${b.calibration.targetWidthPx} (${wDiff >= 0 ? "+" : ""}${wDiff}) · H:${b.deckOffset.toFixed(3)}/${b.targetDeckOffset.toFixed(3)} (${Number(hDiff) >= 0 ? "+" : ""}${hDiff})`
-            : `TARGET W: ${b.calibration.targetWidthPx} px · H: ${b.targetDeckOffset.toFixed(3)} mm`;
-          ctx.font = "700 10px 'Consolas', monospace";
-          const lw = ctx.measureText(targetLabel).width + 12;
           roundRectPath(ctx, midX - lw * 0.5, guideY + 16, lw, 16, 4);
           ctx.fill();
           ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1; ctx.stroke();
           ctx.fillStyle = "#bae6fd"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.font = "700 10px 'Consolas', monospace";
           ctx.fillText(targetLabel, midX, guideY + 24);
         }
         ctx.restore();

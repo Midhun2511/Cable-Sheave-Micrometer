@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="phase16.css" />
     <link rel="stylesheet" href="phase17.css" />
+    <link rel="stylesheet" href="phase19.css" />
     <style>
       .micrometer-canvas { display: block; width: 100%; min-width: 140px; height: 62px;
         background: radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
@@ -90,7 +91,7 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 18</span>
+            <span class="phase-badge">PHASE 19</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
@@ -588,6 +589,17 @@
         <div id="phase18-live-region" class="sr-only" aria-live="polite"
              style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);"></div>
 
+        <!-- =================================================================
+             Phase 19: Testing & Optimization
+             ================================================================= -->
+
+        <!-- Perf HUD canvas — created dynamically by phase19.js and injected
+             here as a mount point (Ctrl+Shift+P toggles visibility). -->
+        <div id="phase19-perf-host" class="phase19-perf-host" aria-hidden="true"></div>
+
+        <!-- Test results summary toast (auto-shown briefly after boot test run) -->
+        <div id="phase19-test-toast" class="phase19-test-toast" role="status" aria-live="polite" hidden></div>
+
         <noscript><div class="noscript-banner">JavaScript is required to run Cable-Sheave Calibration Challenge.</div></noscript>
       </section>
     </main>
@@ -607,5 +619,7 @@
     <script src="phase17-bootstrap.js"></script>
     <script src="phase18.js"></script>
     <script src="phase18-bootstrap.js"></script>
+    <script src="phase19.js"></script>
+    <script src="phase19-bootstrap.js"></script>
   </body>
 </html>

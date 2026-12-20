@@ -1,20 +1,19 @@
 /**
  * marble.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Phase 4 + 5 + 12 + 13
+ * Cable-Sheave Calibration Challenge — Phase 4 + 5 + 12 + 13 + 19
  *
- * Phase 4  : rolling marble physics (gravity, slope, friction, hop, auto-roll)
- * Phase 5  : live bridge geometry from level.bridges (AdjustableBridge sync)
- * Phase 12 : checkpoint detection, goal capture, wind-zone force, completion
- * Phase 13 : wind-force hook, final-destination capture, lives / respawn
+ * Phase 19 fixes:
+ *   - D7: hopClearanceTimer now a substep COUNT (frame-rate independent)
+ *   - D8: swept vertical collision (prevents tunneling at low FPS)
+ *   - G7: wind force uses dt directly (no * 60 framerate assumption)
+ *   - L6: performance.now() hoisted out of substep loop
+ *   - M1: prevY parameter now actually used by swept collision
  */
 
 (function initializeRollingMarble(globalScope) {
   "use strict";
 
-  // ---------------------------------------------------------------------------
-  // 1. Physics constants
-  // ---------------------------------------------------------------------------
   const PHYSICS = Object.freeze({
     GRAVITY: 1800,
     ROLL_ACCEL: 760,
@@ -33,10 +32,8 @@
     MARBLE_RADIUS: 11,
     SETTLE_SPEED: 6,
     FALL_KILL_Y: 900,
-    /* Minimum vertical clearance the marble must gain above a surface before
-       vertical collision is allowed to re-ground it (prevents 240 Hz hops
-       from being cancelled on the very next substep). */
-    HOP_CLEARANCE: 2.0
+    HOP_CLEARANCE: 2.0,
+    HOP_CLEARANCE_SUBSTEPS: 3   // Bug D7: substep count, not seconds
   });
 
   const SPAWN_POINTS = {
@@ -47,15 +44,14 @@
     "LVL-05": { x: 130, y: 500 }
   };
 
-  // ---------------------------------------------------------------------------
-  // 2. State
-  // ---------------------------------------------------------------------------
   const state = {
     x: 0, y: 0, vx: 0, vy: 0,
     radius: PHYSICS.MARBLE_RADIUS,
     angle: 0, rollDir: 1,
     grounded: false, onSurfaceId: null, surfaceKind: null,
-    hopCooldown: 0, hopClearanceTimer: 0, respawnTimer: 0, isDead: false,
+    hopCooldown: 0,
+    hopClearanceTimer: 0,   // Bug D7: integer substep count
+    respawnTimer: 0, isDead: false,
     spawnX: 0, spawnY: 0,
     driveMode: false,
     autoRoll: false,
@@ -64,7 +60,6 @@
     checkpointsReached: new Set(),
     input: { left: false, right: false, hop: false, brake: false },
     inputSources: { left: {}, right: {}, hop: {}, brake: {} },
-    // Host hooks
     getLevel: null, getColliders: null,
     getTerrainYAt: null, getBridgeYAt: null, getCatchNetYAt: null,
     getActiveBarrier: null, getWindForce: null, getWindForceAt: null,
@@ -74,9 +69,6 @@
     initialized: false
   };
 
-  // ---------------------------------------------------------------------------
-  // 3. Host wiring
-  // ---------------------------------------------------------------------------
   function attach(host) {
     state.getLevel = host.getLevel;
     state.getColliders = host.getColliders;
@@ -97,9 +89,6 @@
     reset();
   }
 
-  // ---------------------------------------------------------------------------
-  // 4. Spawn / reset
-  // ---------------------------------------------------------------------------
   function resolveSpawn() {
     const level = state.getLevel ? state.getLevel() : null;
     const code = level && level.code ? level.code : "LVL-01";
@@ -115,9 +104,6 @@
         spawnY = terrainY - state.radius;
       }
     }
-    /* Snap the spawn onto the highest surface at spawnX (terrain, bridge,
-       platform, station roof, catch net) so the marble never spawns inside
-       the base station or under a bridge. */
     state.x = spawnX;
     state.y = spawnY;
     state.onSurfaceId = null;
@@ -154,9 +140,6 @@
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // 5. Input
-  // ---------------------------------------------------------------------------
   function setInput(action, a, b) {
     if (!Object.prototype.hasOwnProperty.call(state.input, action)) return;
     let pressed, source;
@@ -176,21 +159,10 @@
   function setDriveMode(enabled) { state.driveMode = Boolean(enabled); }
   function isDriveMode() { return state.driveMode; }
 
-  // ---------------------------------------------------------------------------
-  // 6. Surface sampling
-  // ---------------------------------------------------------------------------
   function canStandOnCandidate(candidateY, candidateId) {
     if (typeof candidateY !== "number" || candidateY >= PHYSICS.FALL_KILL_Y) return false;
-    /* A surface is a valid support if:
-         (a) it is at or below the marble's feet (normal landing), OR
-         (b) it is the marble's current surface AND the marble is still within
-             one radius of it (so the marble stays grounded while rolling), OR
-         (c) the marble is still rising out of a hop — handled via the
-             hopClearanceTimer, which suppresses re-grounding on the first
-             couple of substeps after a jump. */
+    // Bug D7: hopClearanceTimer is now a substep count
     if (state.hopClearanceTimer > 0) {
-      /* While clearing a hop, only accept surfaces that are still below the
-         marble's feet — never snap up onto the surface we just left. */
       return candidateY >= state.y + state.radius - PHYSICS.HOP_CLEARANCE;
     }
     if (candidateY >= state.y - state.radius * 0.5) return true;
@@ -262,6 +234,7 @@
     return { y: bestY, id: bestId, kind: bestKind };
   }
 
+  // Bug D8 + M1 fix: swept vertical collision using prevY
   function resolveVerticalCollision(prevY) {
     const surface = sampleSupportSurface(state.x);
     if (surface.y === null) {
@@ -269,8 +242,11 @@
       return;
     }
     const marbleBottom = state.y + state.radius;
+    const prevBottom = prevY + state.radius;
     const surfaceTop = surface.y;
-    if (marbleBottom >= surfaceTop && state.y < surfaceTop + state.radius * 2) {
+    const crossed = prevBottom <= surfaceTop && marbleBottom >= surfaceTop;
+    const withinBand = marbleBottom >= surfaceTop && state.y < surfaceTop + state.radius * 2;
+    if (crossed || withinBand) {
       state.y = surfaceTop - state.radius;
       if (surface.kind === "catch-net" && state.vy > 40) {
         state.vy = -Math.max(260, Math.min(480, state.vy * 0.72));
@@ -310,8 +286,6 @@
       const marbleBottom = state.y + r;
       const marbleTop = state.y - r;
       if (marbleBottom <= colTop || marbleTop >= colBottom) return;
-      /* Passable arch: towers with passableBase let the marble roll under
-         the arch opening near the base. */
       if (tower.passableBase) {
         const archTop = colBottom - (tower.archClearance || 64);
         if (marbleBottom <= archTop) return;
@@ -328,14 +302,12 @@
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // 7. Input actions
-  // ---------------------------------------------------------------------------
   function hopOnce() {
     if (state.hopCooldown > 0 || !state.grounded) return;
     state.vy = -PHYSICS.HOP_IMPULSE;
     state.hopCooldown = PHYSICS.HOP_COOLDOWN;
-    state.hopClearanceTimer = 3 * PHYSICS.SUBSTEP; /* skip grounding for 3 substeps */
+    // Bug D7: set as integer substep count
+    state.hopClearanceTimer = PHYSICS.HOP_CLEARANCE_SUBSTEPS;
     state.grounded = false;
     if (state.onHop) { try { state.onHop(); } catch (_e) {} }
   }
@@ -350,31 +322,25 @@
     state.capturedAtGoal = true;
   }
 
-  // ---------------------------------------------------------------------------
-  // 8. Update
-  // ---------------------------------------------------------------------------
+  // Bug D7 + L6 fix: hoist performance.now(), decrement timer per substep
   function update(dt) {
     if (!state.initialized) return;
     if (!isFinite(dt) || dt <= 0) return;
 
-    // Substep
+    const nowSec = performance.now() / 1000;
     const steps = Math.min(PHYSICS.MAX_SUBSTEPS, Math.max(1, Math.ceil(dt / PHYSICS.SUBSTEP)));
     const sub = dt / steps;
     for (let i = 0; i < steps; i += 1) {
-      if (state.hopClearanceTimer > 0) {
-        state.hopClearanceTimer = Math.max(0, state.hopClearanceTimer - sub);
-      }
-      stepPhysics(sub);
+      if (state.hopClearanceTimer > 0) state.hopClearanceTimer -= 1;
+      stepPhysics(sub, nowSec);
     }
 
-    // Angle update for rolling visual
     if (state.grounded && Math.abs(state.vx) > 1) {
       state.angle += (state.vx / state.radius) * dt;
       if (Math.abs(state.vx) > 4) state.rollDir = state.vx >= 0 ? 1 : -1;
     }
     if (state.hopCooldown > 0) state.hopCooldown = Math.max(0, state.hopCooldown - dt);
 
-    // Fall kill plane
     if (state.y > PHYSICS.FALL_KILL_Y) {
       state.isDead = true;
       if (state.onFall) { try { state.onFall(); } catch (_e) {} }
@@ -382,8 +348,8 @@
     }
   }
 
-  function stepPhysics(dt) {
-    // Horizontal input & auto-roll
+  // Bug G7 + L6 fix: wind uses dt directly, timestamp passed in
+  function stepPhysics(dt, nowSec) {
     let accel = 0;
     if (state.driveMode) {
       if (state.input.right) accel += PHYSICS.ROLL_ACCEL;
@@ -403,7 +369,6 @@
 
     state.vx += accel * dt;
 
-    // Friction / drag
     if (state.grounded) {
       const friction = state.autoRoll ? PHYSICS.AUTO_ROLL_FRICTION : PHYSICS.ROLL_FRICTION;
       state.vx *= Math.max(0, 1 - friction * dt);
@@ -411,36 +376,27 @@
       state.vx *= Math.max(0, 1 - PHYSICS.AIR_DRAG * dt);
     }
 
-    // Clamp speed
     state.vx = Math.max(-PHYSICS.MAX_SPEED, Math.min(PHYSICS.MAX_SPEED, state.vx));
 
-    // Gravity
-    if (!state.grounded) {
-      state.vy += PHYSICS.GRAVITY * dt;
-    }
+    if (!state.grounded) state.vy += PHYSICS.GRAVITY * dt;
 
-    // Wind force hook (Phase 13)
+    // Bug G7 fix: windX is px/s² acceleration; no * 60 framerate hack
     if (state.getWindForceAt) {
-      const windX = state.getWindForceAt(state.x, performance.now() / 1000);
+      const windX = state.getWindForceAt(state.x, nowSec);
       if (isFinite(windX) && windX !== 0) {
-        state.vx += (windX / 1000) * dt * 60;
+        state.vx += windX * dt;
       }
     }
 
-    // Integrate
     const prevX = state.x;
     const prevY = state.y;
     state.x += state.vx * dt;
     state.y += state.vy * dt;
 
-    // Collisions
     resolveHorizontalCollision(prevX);
-    resolveVerticalCollision(prevY);
+    resolveVerticalCollision(prevY);   // Bug M1: prevY now used
   }
 
-  // ---------------------------------------------------------------------------
-  // 9. Checkpoint / goal helper
-  // ---------------------------------------------------------------------------
   function hasReachedCheckpoint(id) { return state.checkpointsReached.has(id); }
   function getCheckpointsReached() { return state.checkpointsReached; }
   function allCheckpointsReached(level) {
@@ -448,9 +404,6 @@
     return cps.length > 0 && cps.every((cp) => state.checkpointsReached.has(cp.id));
   }
 
-  // ---------------------------------------------------------------------------
-  // 10. Snapshot
-  // ---------------------------------------------------------------------------
   function getSnapshot() {
     return {
       x: state.x, y: state.y, vx: state.vx, vy: state.vy,
@@ -463,9 +416,6 @@
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // 11. Export
-  // ---------------------------------------------------------------------------
   globalScope.Marble = {
     attach, update, reset,
     setInput, clearAllInputs, setDriveMode, isDriveMode,
