@@ -13,6 +13,9 @@
  *                                    the host didn't provide one
  *   • roundRect polyfill          — avoids ctx.roundRect crashes on older browsers
  *   • safeWindow {period,duration,phase} support — LVL-04/05 wind configs
+ *
+ * SINGLE IIFE. Exposes `window.WindSystem` and `window.Wind` as the SAME object
+ * (the stripped-down stub that used to overwrite `window.Wind` has been removed).
  */
 
 (function initializeWindSystem(globalScope) {
@@ -120,7 +123,6 @@
     const w = level && level.wind ? level.wind : null;
     state.enabled = Boolean(w && w.enabled);
 
-    // Merge defaults with level config
     const merged = w ? { ...DEFAULT_CFG, ...w } : { ...DEFAULT_CFG };
 
     // Phase 12: support safeWindow: { period, duration, phase }
@@ -136,7 +138,6 @@
       state.safeWindowPhase = 0;
     }
 
-    // Recompute derived timeline boundaries if not explicitly provided
     const dur = Math.max(4, merged.cycleDuration || 14.0);
     const safeEnd = clamp(merged.safeWindowEnd, 0.5, dur - 1);
     if (typeof w === "object" && w) {
@@ -149,7 +150,6 @@
   }
 
   function reset() {
-    // Start inside the opening SAFE WINDOW so the player sees a clear timing window.
     state.cycleTime = (state.safeWindowPhase + 0.25) % Math.max(4, state.cfg.cycleDuration || 14.0);
     state.elapsed = 0;
     if (!state.enabled) {
@@ -297,21 +297,10 @@
     return { swayX, swayY, windLoadMm };
   }
 
-  // ---------------------------------------------------------------------------
-  // Phase 12: getWindMotion — alias for getBridgeMotion
-  // bridge.js calls `host.getWindMotion(b, idx)` and the host hook delegates to
-  // `WindSystem.getWindMotion`. Without this alias, bridges never sway.
-  // ---------------------------------------------------------------------------
   function getWindMotion(bridge, index) {
     return getBridgeMotion(bridge, index);
   }
 
-  // ---------------------------------------------------------------------------
-  // Phase 12: getWindForceAt(x) — per-zone wind acceleration for marble.js.
-  // Reads `level.wind.zones` (array of { x1, x2, accelX }) and returns the
-  // zone's accelX (scaled by safe-window and damper), or the global accelX
-  // when no zone matches.
-  // ---------------------------------------------------------------------------
   function getWindForceAt(x) {
     if (!state.enabled) return 0;
     const level = state.getLevel ? state.getLevel() : null;
@@ -465,7 +454,6 @@
     ctx.fillStyle = "rgba(9, 17, 29, 0.90)";
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.6;
-    // Phase 12: roundRect polyfill (ctx.roundRect is missing on older browsers)
     roundRectPath(ctx, bx, by, bw, bh, 8);
     ctx.fill();
     ctx.fillStyle = bgTint;
@@ -532,9 +520,9 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Export — all Phase-11 + Phase-12 hooks
+  // Export — WindSystem and Wind are the SAME object (unconditional alias).
   // ---------------------------------------------------------------------------
-  globalScope.WindSystem = {
+  const api = {
     attach,
     rebuild,
     reset,
@@ -549,6 +537,6 @@
     getCableSwayOffset
   };
 
-  // Alias for any Phase-12 consumer that reads `window.Wind`
-  if (!globalScope.Wind) globalScope.Wind = globalScope.WindSystem;
+  globalScope.WindSystem = api;
+  globalScope.Wind = api;
 })(window);

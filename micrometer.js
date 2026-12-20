@@ -165,6 +165,10 @@
       if (!canvasEl) return;
       state.canvas = canvasEl;
       state.ctx = canvasEl.getContext("2d");
+      /* Bind can run before attach(), so flip initialized here to keep
+         update()/draw() live even when the host attaches later. */
+      state.initialized = true;
+      shared.initialized = true;
       resizeCanvas();
       bindMouse();
       draw();
@@ -326,7 +330,6 @@
       if (!AB) return;
       const ids = state.bridgeIds || [];
       if (ids.length === 0) {
-        // No chain binding — fall back to selected bridge
         try { AB.nudgeDeckMicrons(deltaMicrons); } catch (_e) {}
         return;
       }
@@ -349,16 +352,12 @@
      * nudge() — accepts BOTH call shapes:
      *   nudge(stepMM)                 ← Phase 6 (mm)
      *   nudge(channel, deltaMicrons)  ← Phase 12 (microns, channel-first)
-     * The second argument being a number and the first being 0/1 selects the
-     * Phase-12 path.
      */
     function nudge(a, b) {
       if (typeof b === "number") {
-        // Phase 12: nudge(channel, deltaMicrons)
         const channel = a;
         const deltaMicrons = b;
         if (channel === state.channelId) {
-          // If this instance owns the channel, apply via chain (if bound) or MM path
           if (state.bridgeIds && state.bridgeIds.length > 0) {
             applyChainNudge(deltaMicrons);
           } else {
@@ -367,7 +366,6 @@
         }
         return;
       }
-      // Phase 6: nudge(stepMM)
       nudgeMM(a);
     }
 
@@ -697,8 +695,12 @@
         state.bridgeIds = [];
         state.chainGroup = null;
       }
-      channelBindings[state.channelId].valueMm = 0;
-      state.valueMm = 0;
+      /* Preserve the running channel value if we already have a live bridge
+         reading; only zero it when there is nothing to sync from. */
+      if (!resolveBridge()) {
+        channelBindings[state.channelId].valueMm = 0;
+        state.valueMm = 0;
+      }
       syncFromBridge();
     }
 

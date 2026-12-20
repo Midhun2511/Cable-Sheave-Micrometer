@@ -1,16 +1,18 @@
 /**
  * mirrors.js
  * -----------------------------------------------------------------------------
- * Cable-Sheave Calibration Challenge — Phase 10 + Phase 12
+ * Cable-Sheave Calibration Challenge — Phase 10 + Phase 12 + Phase 13
  *
  * Phase 10: rotating mirror panels + optical laser relay (emitter → mirrors →
  *           receiver → barrier). Real 2D ray-segment reflections, 45° protractor
  *           bezels, animated rotation, barrier open/close animation.
  * Phase 12: per-mirror 45° switch rotation (each mirror has its own switchId),
  *           `allMirrorsAligned()`, `countAligned()`, `getActiveBarrier()`.
+ * Phase 13: `MirrorPanels` alias kept for consumers that expect that name.
  *
- * SINGLE IIFE. Exposes BOTH `window.MirrorSystem` (Phase 10 API) and
- * `window.Mirrors` (Phase 12 alias) so all consumers work unchanged.
+ * SINGLE IIFE. Exposes `window.MirrorSystem` (Phase 10/12 API),
+ * `window.Mirrors` (Phase 12 alias) and `window.MirrorPanels` (Phase 13 alias)
+ * so all consumers work unchanged.
  */
 
 (function initializeMirrorSystem(globalScope) {
@@ -738,7 +740,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 12. Export — both MirrorSystem (Phase 10) and Mirrors (Phase 12 alias)
+  // 12. Export — MirrorSystem (Phase 10/12), Mirrors (Phase 12 alias),
+  //      MirrorPanels (Phase 13 alias)
   // ---------------------------------------------------------------------------
   const api = {
     attach,
@@ -763,6 +766,14 @@
     CFG
   };
 
+  /* Phase 13 aliases — consumers using `MirrorPanels` get the same live API. */
+  const panelsApi = Object.assign({}, api, {
+    getPanels: api.getMirrors,
+    allAligned: api.allMirrorsAligned,
+    alignedCount: api.getAlignedCount
+  });
+
   globalScope.MirrorSystem = api;
   globalScope.Mirrors = api;
+  globalScope.MirrorPanels = panelsApi;
 })(window);
