@@ -8,6 +8,7 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1e30'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%2338bdf8' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f59e0b'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="phase16.css" />
+    <link rel="stylesheet" href="phase17.css" />
     <style>
       .micrometer-canvas { display: block; width: 100%; min-width: 140px; height: 62px;
         background: radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
@@ -66,7 +67,7 @@
 
         <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
           <div class="hud-brand">
-            <span class="phase-badge">PHASE 16</span>
+            <span class="phase-badge">PHASE 17</span>
             <div class="brand-text">
               <h2 class="game-title">Cable-Sheave Calibration</h2>
               <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
@@ -356,6 +357,10 @@
                   <span class="menu-btn-text"><strong>Instructions</strong><small>Micrometer precision, bridge calibration &amp; marble physics</small></span>
                   <span class="menu-btn-arrow">&#8594;</span>
                 </button>
+                <button type="button" id="menu-btn-education" class="menu-btn" data-phase17-open-education>
+                  <span class="menu-btn-text"><strong>Learn</strong><small>How micrometers &amp; tolerances work</small></span>
+                  <span class="menu-btn-arrow">&#8594;</span>
+                </button>
                 <button type="button" id="menu-btn-settings" class="menu-btn">
                   <span class="menu-btn-text"><strong>Settings</strong><small>Audio, telemetry HUD &amp; accessibility options</small></span>
                   <span class="menu-btn-arrow">&#8594;</span>
@@ -431,6 +436,7 @@
               <button type="button" id="pause-btn-restart" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Restart Level</strong></span></button>
               <button type="button" id="pause-btn-levels" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Level Selection</strong></span></button>
               <button type="button" id="pause-btn-instructions" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Instructions</strong></span></button>
+              <button type="button" id="pause-btn-education" class="menu-btn menu-btn--compact" data-phase17-open-education><span class="menu-btn-text"><strong>Learn: Micrometer &amp; Tolerance</strong></span></button>
               <button type="button" id="pause-btn-settings" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Settings</strong></span></button>
               <button type="button" id="pause-btn-main-menu" class="menu-btn menu-btn--danger menu-btn--compact"><span class="menu-btn-text"><strong>Return to Main Menu</strong></span></button>
             </nav>
@@ -491,6 +497,66 @@
         </section>
 
         <div id="toast-banner" class="toast-banner" role="status" aria-live="polite" hidden></div>
+
+        <!-- =================================================================
+             Phase 17: Scoring & Educational Learning System
+             ================================================================= -->
+
+        <!-- Hint toast (top-center under HUD) -->
+        <div id="phase17-hint" class="phase17-hint" role="status" aria-live="polite">
+          <span class="phase17-hint-icon" aria-hidden="true">💡</span>
+          <span id="phase17-hint-text" class="phase17-hint-text"></span>
+        </div>
+
+        <!-- Progress badge (top-right pill) -->
+        <div id="phase17-progress-badge" class="phase17-progress-badge" aria-live="polite">
+          0 / 5 Sectors · 0 ★ · 0 pts
+        </div>
+
+        <!-- Level performance summary overlay -->
+        <section id="phase17-summary" class="screen-overlay screen-modal phase17-summary"
+                 aria-label="Level Performance Summary" hidden>
+          <div class="modal-card modal-card--wide glass-panel">
+            <div class="modal-badge modal-badge--emerald">PHASE 17 · PERFORMANCE SUMMARY</div>
+            <h2 class="modal-title">Level Performance Summary</h2>
+
+            <div class="phase17-summary-header">
+              <div id="phase17-summary-grade"></div>
+              <div id="phase17-summary-stars" class="phase17-stars" aria-label="Star rating"></div>
+              <div id="phase17-summary-score" class="phase17-total-score">0 pts</div>
+              <div id="phase17-summary-max" class="phase17-summary-max">out of 0 pts</div>
+            </div>
+
+            <div class="phase17-summary-body">
+              <div id="phase17-summary-breakdown" class="phase17-breakdown"></div>
+              <div id="phase17-summary-education" class="phase17-education-stack"></div>
+            </div>
+
+            <div class="modal-actions modal-actions--row">
+              <button type="button" id="phase17-summary-close"
+                      class="menu-btn menu-btn--primary menu-btn--compact">
+                <span class="menu-btn-text"><strong>Continue</strong></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Standalone education modal -->
+        <section id="phase17-education-modal" class="screen-overlay screen-modal phase17-education-modal"
+                 aria-label="Educational Reference" hidden>
+          <div class="modal-card modal-card--wide glass-panel">
+            <div class="modal-badge">PHASE 17 · LEARNING REFERENCE</div>
+            <h2 class="modal-title">Micrometer &amp; Bridge Measurement</h2>
+            <div id="phase17-education-body" class="phase17-education-stack"></div>
+            <div class="modal-actions">
+              <button type="button" id="phase17-education-close"
+                      class="menu-btn menu-btn--primary menu-btn--compact">
+                <span class="menu-btn-text"><strong>Close</strong></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
         <noscript><div class="noscript-banner">JavaScript is required to run Cable-Sheave Calibration Challenge.</div></noscript>
       </section>
     </main>
@@ -506,5 +572,7 @@
     <script src="phase13.js"></script>
     <script src="phase16.js"></script>
     <script src="phase16-bootstrap.js"></script>
+    <script src="phase17.js"></script>
+    <script src="phase17-bootstrap.js"></script>
   </body>
 </html>
