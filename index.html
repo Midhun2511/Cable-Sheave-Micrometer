@@ -1,658 +1,103 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Cable-Sheave Calibration Challenge — a 2D engineering puzzle game. Calibrate mountain tramway bridges with micrometer precision across five alpine sectors." />
-    <meta name="theme-color" content="#0f1e30" />
-    <title>Cable-Sheave Calibration Challenge</title>
-    <link rel="icon" type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1e30'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%2338bdf8' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f59e0b'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="style.css" />
-    <link rel="stylesheet" href="phase16.css" />
-    <link rel="stylesheet" href="phase17.css" />
-    <link rel="stylesheet" href="phase19.css" />
-    <style>
-      /* Phase 20: responsive canvas & HUD */
-      .viewport-wrapper { display: flex; justify-content: center; align-items: center;
-        min-height: 100vh; padding: 8px; box-sizing: border-box; background: #0a121c; }
-      .game-container { position: relative; width: 100%; max-width: 1280px; aspect-ratio: 16 / 9; }
-      #game-canvas { display: block; width: 100%; height: 100%; border-radius: 10px; }
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gondola Micrometer</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Title and level select -->
+  <section id="menu" class="screen">
+    <div class="card">
+      <p class="eyebrow">G0884 · A story in five stations</p>
+      <h1>Gondola Micrometer</h1>
+      <p>A landslide has cut off Kurinji village. Reopen the old mountain tramway and get the medicine up before the storm closes in.</p>
+      <div id="levelList" class="levels"></div>
+      <div class="row">
+        <button id="btnHow" class="ghost">How to play</button>
+        <button id="btnReset" class="ghost">Reset progress</button>
+      </div>
+    </div>
+  </section>
 
-      .micrometer-canvas { display: block; width: 100%; min-width: 140px; height: 62px;
-        background: radial-gradient(ellipse at top, rgba(56, 189, 248, 0.08), transparent 60%),
-                    linear-gradient(180deg, #0b1420 0%, #060c15 100%);
-        border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 7px; cursor: grab; touch-action: none; }
-      .micrometer-canvas:active { cursor: grabbing; }
-      .bottom-gameplay-bar.is-hidden { display: none; }
-      .calibration-dock.is-hidden, .marble-dock.is-hidden, .switches-dock.is-hidden,
-      .bridge-dock.is-hidden, .micrometer-dock.is-hidden { display: none; }
-      .calibration-node-panel { background: rgba(167, 139, 250, 0.08);
-        border: 1px solid rgba(167, 139, 250, 0.35); border-radius: 7px; padding: 5px 7px;
-        display: flex; flex-direction: column; gap: 4px; }
-      .dock-badge--node { background: rgba(167, 139, 250, 0.22); color: #a78bfa; }
-      .dock-badge--node.is-aligned { background: rgba(16, 185, 129, 0.28); color: #10b981; }
-      .release-marble-btn { width: 100%; padding: 5px 8px; border-radius: 7px;
-        border: 1px solid rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.15);
-        color: #fca5a5; font-size: 11px; font-weight: 700; cursor: pointer;
-        transition: background 120ms ease, border-color 120ms ease; }
-      .release-marble-btn.is-ready { background: rgba(16, 185, 129, 0.28);
-        border-color: rgba(16, 185, 129, 0.85); color: #d1fae5; }
-      .release-marble-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-      .screen-overlay[hidden] { display: none !important; }
+  <!-- Game -->
+  <main id="game" hidden>
+    <header>
+      <button id="btnMenu" class="ghost">☰ Menu</button>
+      <strong id="levelName"></strong>
+      <span id="lives" class="pill"></span>
+      <span id="timer" class="pill"></span>
+      <button id="btnSound" class="ghost">🔊</button>
+      <button id="btnRestart" class="ghost">↻ Restart (R)</button>
+    </header>
 
-      .mirror-node-panel { background: rgba(56, 189, 248, 0.08);
-        border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 7px; padding: 5px 7px;
-        display: flex; flex-direction: column; gap: 4px; }
-      .dock-badge--mirror { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
+    <div id="next" role="status" aria-live="polite"></div>
 
-      .status-chip--cyan { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
-      #hud-wind-pill { margin-left: auto; font-size: 11px; letter-spacing: 0.06em;
-        padding: 3px 10px; border-radius: 999px;
-        border: 1px solid rgba(56, 189, 248, 0.35);
-        background: rgba(15, 23, 42, 0.65); }
+    <div class="stage">
+      <canvas id="view" width="1200" height="600" aria-label="Mirror relay and canyon bridges"></canvas>
+      <div id="radio" hidden><span class="face"></span><p></p></div>
+    </div>
 
-      .controls-cheatsheet { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px;
-        margin: 6px 0 14px; text-align: left; }
-      .controls-cheatsheet h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.12em;
-        text-transform: uppercase; color: #7dd3fc; }
-      .controls-cheatsheet dl { margin: 0; display: grid; grid-template-columns: auto 1fr;
-        gap: 4px 10px; font-size: 12px; color: #cbd5e1; }
-      .controls-cheatsheet dt { white-space: nowrap; }
-      .controls-cheatsheet dt kbd { display: inline-block; padding: 1px 6px; border-radius: 4px;
-        background: rgba(148, 163, 184, 0.18); border: 1px solid rgba(148, 163, 184, 0.35);
-        font-family: 'Consolas', monospace; font-size: 11px; color: #e2e8f0; }
-      .controls-cheatsheet dd { margin: 0; }
-
-      .phase18-toast { position: fixed; top: 84px; left: 50%;
-        transform: translateX(-50%) translateY(-20px);
-        background: rgba(16, 185, 129, 0.92); color: #fff;
-        padding: 10px 22px; border-radius: 999px;
-        font-weight: 700; font-size: 13px; letter-spacing: 0.05em;
-        box-shadow: 0 8px 28px rgba(16, 185, 129, 0.45);
-        opacity: 0; pointer-events: none;
-        transition: opacity 0.25s ease, transform 0.25s ease;
-        z-index: 9999; }
-      .phase18-toast.is-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
-      .setting-row .volume-control input[type="range"] { accent-color: #38bdf8; }
-      #phase18-volume-master, #phase18-volume-sfx, #phase18-volume-ambience { width: 140px; }
-
-      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden;
-        clip: rect(0 0 0 0); white-space: nowrap; }
-
-      /* Phase 20 FIX: progress badge must not overlap HUD top-right */
-      #phase17-progress-badge {
-        position: fixed;
-        top: 78px;
-        right: 18px;
-        left: auto;
-        transform: none;
-        z-index: 50;
-        pointer-events: none;
-        font-size: 11px;
-        padding: 4px 12px;
-        border-radius: 999px;
-        background: rgba(15, 23, 42, 0.78);
-        border: 1px solid rgba(56, 189, 248, 0.35);
-        color: #bae6fd;
-        letter-spacing: 0.04em;
-      }
-      .hud-overlay { min-height: 60px; z-index: 40; }
-      .hud-controls .action-buttons { gap: 6px; }
-
-      @media (max-width: 900px) {
-        .hud-overlay { flex-wrap: wrap; gap: 6px; }
-        .bottom-gameplay-bar { flex-direction: column; }
-        .target-calibration-hud { font-size: 11px; }
-        #phase17-progress-badge { top: 64px; right: 10px; font-size: 10px; padding: 3px 10px; }
-      }
-      @media (max-width: 640px) {
-        .controls-cheatsheet { grid-template-columns: 1fr; }
-        .hud-brand .game-title { font-size: 14px; }
-        #hud-wind-pill { margin-left: 0; }
-      }
-    </style>
-  </head>
-  <body>
-    <main class="viewport-wrapper">
-      <section id="game-container" class="game-container" aria-label="Cable-Sheave Calibration Challenge Viewport">
-        <canvas id="game-canvas" width="1280" height="720" aria-label="Cable-Sheave Calibration Challenge 2D Game Canvas"></canvas>
-
-        <header id="hud-overlay" class="hud-overlay is-hidden" aria-label="Game Controls and Level Switcher">
-          <div class="hud-brand">
-            <span class="phase-badge">PHASE 20</span>
-            <div class="brand-text">
-              <h2 class="game-title">Cable-Sheave Calibration</h2>
-              <p id="hud-level-caption" class="level-caption">LVL-01 &middot; Alpine Valley Crossing</p>
-            </div>
-          </div>
-          <div id="hud-wind-pill" class="status-chip status-chip--cyan" aria-live="polite">WIND: CALM</div>
-          <nav class="hud-controls" aria-label="Level Preview and Simulation Controls">
-            <div class="level-switcher" role="group" aria-label="Select Level 1 to 5">
-              <button type="button" class="level-pill is-active" data-level="0" title="Level 1 (Key 1)">L1</button>
-              <button type="button" class="level-pill" data-level="1" title="Level 2 (Key 2)">L2</button>
-              <button type="button" class="level-pill" data-level="2" title="Level 3 (Key 3)">L3</button>
-              <button type="button" class="level-pill" data-level="3" title="Level 4 (Key 4)">L4</button>
-              <button type="button" class="level-pill" data-level="4" title="Level 5 (Key 5)">L5</button>
-            </div>
-            <div class="action-buttons">
-              <button type="button" id="btn-pause" class="hud-btn" title="Pause / Open Pause Menu (P or Space)">Pause</button>
-              <button type="button" id="btn-reset" class="hud-btn" title="Restart Level (R)">Restart (R)</button>
-              <button type="button" id="btn-hud" class="hud-btn is-toggled" title="Toggle Telemetry (H)">HUD</button>
-              <button type="button" id="btn-controls-help" class="hud-btn" title="Keyboard &amp; Mouse Quick Guide (? or F1)">Keys (?)</button>
-              <button type="button" id="btn-menu" class="hud-btn hud-btn--accent" title="Open Pause Menu (Esc)">Menu</button>
-            </div>
-          </nav>
-        </header>
-
-        <aside id="target-calibration-hud" class="target-calibration-hud is-hidden" aria-label="Target Calibration Measurements">
-          <div class="target-metric" id="target-metric-width">
-            <span class="target-metric__label">TARGET WIDTH</span>
-            <strong class="target-metric__value" id="target-width-readout">196 / 220 px</strong>
-          </div>
-          <div class="target-metric" id="target-metric-height">
-            <span class="target-metric__label">TARGET MICROMETER</span>
-            <strong class="target-metric__value" id="target-height-readout">16.350 / 10.000 mm</strong>
-          </div>
-          <div class="target-metric" id="target-metric-node">
-            <span class="target-metric__label">BRIDGE NODE</span>
-            <strong class="target-metric__value" id="target-node-readout">UNSAFE</strong>
-          </div>
-          <div class="target-metric" id="target-metric-mirrors">
-            <span class="target-metric__label">MIRRORS · 45°</span>
-            <strong class="target-metric__value" id="target-mirrors-readout">0 / 0</strong>
-          </div>
-          <div class="target-metric is-hidden" id="target-metric-wind" hidden>
-            <span class="target-metric__label">CROSSWIND</span>
-            <strong class="target-metric__value" id="target-wind-readout">&rarr; 3.4 m/s</strong>
-          </div>
-          <div class="target-metric is-hidden" id="target-metric-window" hidden>
-            <span class="target-metric__label">TIMING WINDOW</span>
-            <strong class="target-metric__value" id="target-window-readout">SAFE 5.2s</strong>
-          </div>
-          <div class="target-metric" id="target-metric-goal">
-            <span class="target-metric__label">MARBLE GOAL</span>
-            <strong class="target-metric__value" id="target-goal-readout">AT GATE</strong>
-          </div>
-          <div class="target-metric is-hidden" id="target-metric-vitals" hidden>
-            <span class="target-metric__label">LIVES / TIME</span>
-            <strong class="target-metric__value" id="target-vitals-readout">3 · 210s</strong>
-          </div>
-        </aside>
-
-        <div id="bottom-gameplay-bar" class="bottom-gameplay-bar is-hidden">
-          <aside id="switches-dock" class="switches-dock" aria-label="Interactive Switch Controls">
-            <div class="dock-tower-info">
-              <span id="dock-switch-badge" class="dock-badge dock-badge--emerald">SW1</span>
-              <div class="dock-tower-meta">
-                <strong id="dock-switch-name" class="dock-offset">Mirror Relay A</strong>
-                <span id="dock-switch-state" class="dock-status">OFF</span>
-              </div>
-            </div>
-            <div class="dock-row">
-              <div class="dock-nudge-controls" role="group" aria-label="Switch Selection Controls">
-                <button type="button" id="btn-switch-prev" class="dock-mini-btn" title="Previous Switch">&#9664;</button>
-                <button type="button" id="btn-switch-toggle" class="dock-mode-btn" title="Toggle Selected Switch (F)">OFF [F]</button>
-                <button type="button" id="btn-switch-next" class="dock-mini-btn" title="Next Switch (X)">&#9654;</button>
-              </div>
-              <span class="dock-key-hint">X / F</span>
-            </div>
-            <div class="switch-pills-row" role="group" aria-label="Interactive Switches">
-              <button type="button" class="switch-pill" data-switch-index="0">SW1 MIRROR A</button>
-              <button type="button" class="switch-pill" data-switch-index="1">SW2 MIRROR B</button>
-              <button type="button" class="switch-pill" data-switch-index="2">SW3 MIRROR C</button>
-            </div>
-          </aside>
-
-          <aside id="bridge-dock" class="bridge-dock" aria-label="Adjustable Bridge Controls">
-            <div class="bridge-dock-cols">
-              <div class="bridge-dock-col">
-                <div class="dock-tower-info">
-                  <span id="dock-bridge-badge" class="dock-badge dock-badge--violet">B1</span>
-                  <div class="dock-tower-meta">
-                    <strong id="dock-bridge-offset" class="dock-offset">Deck: +0.0 px</strong>
-                    <span id="dock-bridge-stability" class="dock-status">Stability: 100%</span>
-                  </div>
-                </div>
-                <div class="dock-nudge-controls" role="group" aria-label="Bridge Adjustment Controls">
-                  <button type="button" id="btn-bridge-prev" class="dock-mini-btn" title="Previous Bridge ([)">&#9664;</button>
-                  <button type="button" id="btn-bridge-up" class="dock-mini-btn" title="Raise Bridge Deck (=)">&#9650;</button>
-                  <button type="button" id="btn-bridge-down" class="dock-mini-btn" title="Lower Bridge Deck (-)">&#9660;</button>
-                  <button type="button" id="btn-bridge-next" class="dock-mini-btn" title="Next Bridge (])">&#9654;</button>
-                </div>
-                <div class="dock-nudge-controls" role="group" aria-label="Bridge Width &amp; Stiffness Controls">
-                  <button type="button" id="btn-bridge-narrower" class="dock-mode-btn" title="Narrow Bridge (Q)">W-</button>
-                  <button type="button" id="btn-bridge-wider" class="dock-mode-btn" title="Widen Bridge (E)">W+</button>
-                  <button type="button" id="btn-bridge-stiffer" class="dock-mode-btn" title="Stiffen bridge (T)">S+</button>
-                  <button type="button" id="btn-bridge-loosen" class="dock-mode-btn" title="Loosen bridge (Y)">S-</button>
-                </div>
-                <span id="dock-bridge-state" class="dock-status">NODE: UNKNOWN</span>
-              </div>
-
-              <div class="calibration-node-panel" aria-label="Bridge Calibration Node">
-                <div class="dock-tower-info">
-                  <span id="dock-node-badge" class="dock-badge dock-badge--node">NODE</span>
-                  <div class="dock-tower-meta">
-                    <strong id="dock-node-reading" class="dock-offset">W: — · H: —</strong>
-                    <span id="dock-node-target" class="dock-status">Target W: — H: —</span>
-                  </div>
-                </div>
-                <div class="dock-row">
-                  <span id="dock-node-status" class="dock-status">STATE: UNKNOWN</span>
-                  <span id="dock-node-accuracy" class="dock-status">0%</span>
-                </div>
-                <div class="dock-nudge-controls" role="group" aria-label="Calibration Node Actions">
-                  <button type="button" id="btn-node-commit" class="dock-mode-btn" title="Commit current measurement (K)">Commit [K]</button>
-                  <button type="button" id="btn-node-clear" class="dock-mode-btn" title="Clear node measurement">Clear</button>
-                </div>
-                <span id="dock-bridge-hint" class="dock-status">Commit to unlock marble</span>
-              </div>
-
-              <div class="mirror-node-panel" aria-label="Mirror Panel Controls">
-                <div class="dock-tower-info">
-                  <span id="dock-mirror-badge" class="dock-badge dock-badge--mirror">M1</span>
-                  <div class="dock-tower-meta">
-                    <strong id="dock-mirror-angle" class="dock-offset">Angle: 0°</strong>
-                    <span id="dock-mirror-state" class="dock-status">STATE: IDLE</span>
-                  </div>
-                </div>
-                <div class="dock-row">
-                  <span id="dock-mirror-target" class="dock-status">Target: 45°</span>
-                  <span id="dock-mirror-aligned" class="dock-status">0 / 0 ALIGNED</span>
-                </div>
-                <div class="dock-nudge-controls" role="group" aria-label="Mirror Rotation Controls">
-                  <button type="button" id="btn-mirror-prev" class="dock-mini-btn" title="Previous Mirror ([)">&#9664;</button>
-                  <button type="button" id="btn-mirror-ccw" class="dock-mode-btn" title="Rotate -45° (N)">R-</button>
-                  <button type="button" id="btn-mirror-cw" class="dock-mode-btn" title="Rotate +45° (M)">R+</button>
-                  <button type="button" id="btn-mirror-next" class="dock-mini-btn" title="Next Mirror (])">&#9654;</button>
-                </div>
-              </div>
-            </div>
-          </aside>
-
-          <aside id="micrometer-dock" class="micrometer-dock" aria-label="Cable-Sheave Micrometers">
-            <div class="micrometer-channels">
-              <div id="micrometer-channel-1" class="micrometer-channel">
-                <div class="dock-row">
-                  <div class="dock-tower-info">
-                    <span id="dock-micrometer-badge" class="dock-badge dock-badge--amber">µm</span>
-                    <div class="dock-tower-meta">
-                      <strong id="dock-micrometer-reading" class="dock-offset">0.000 mm</strong>
-                      <span id="dock-micrometer-target" class="dock-status">Target: 0.000 mm</span>
-                    </div>
-                  </div>
-                  <div class="dock-nudge-controls" role="group" aria-label="Micrometer 1 Thimble Controls">
-                    <button type="button" id="btn-micrometer-coarse-down" class="dock-mini-btn" title="Coarse decrease -50 µm">&#9664;&#9664;</button>
-                    <button type="button" id="btn-micrometer-fine-down" class="dock-mini-btn" title="Fine decrease -5 µm">&#9664;</button>
-                    <button type="button" id="btn-micrometer-fine-up" class="dock-mini-btn" title="Fine increase +5 µm">&#9654;</button>
-                    <button type="button" id="btn-micrometer-coarse-up" class="dock-mini-btn" title="Coarse increase +50 µm">&#9654;&#9654;</button>
-                  </div>
-                </div>
-                <canvas id="micrometer-canvas" class="micrometer-canvas" width="230" height="62" aria-label="Micrometer 1 Measurement Dial"></canvas>
-                <div class="dock-row">
-                  <span id="dock-micrometer-state" class="dock-status">STATE: OK</span>
-                  <span id="dock-micrometer-hint" class="dock-status">Drag dial · Shift+WASD · Z zero</span>
-                </div>
-              </div>
-
-              <div id="micrometer-channel-2" class="micrometer-channel is-hidden">
-                <div class="dock-row">
-                  <div class="dock-tower-info">
-                    <span id="dock-micrometer2-badge" class="dock-badge dock-badge--amber">µm2</span>
-                    <div class="dock-tower-meta">
-                      <strong id="dock-micrometer2-reading" class="dock-offset">0.000 mm</strong>
-                      <span id="dock-micrometer2-target" class="dock-status">Target: 0.000 mm</span>
-                    </div>
-                  </div>
-                  <div class="dock-nudge-controls" role="group" aria-label="Micrometer 2 Thimble Controls">
-                    <button type="button" id="btn-micrometer2-coarse-down" class="dock-mini-btn" title="M2 Coarse decrease -50 µm">&#9664;&#9664;</button>
-                    <button type="button" id="btn-micrometer2-fine-down" class="dock-mini-btn" title="M2 Fine decrease -5 µm">&#9664;</button>
-                    <button type="button" id="btn-micrometer2-fine-up" class="dock-mini-btn" title="M2 Fine increase +5 µm">&#9654;</button>
-                    <button type="button" id="btn-micrometer2-coarse-up" class="dock-mini-btn" title="M2 Coarse increase +50 µm">&#9654;&#9654;</button>
-                  </div>
-                </div>
-                <canvas id="micrometer-canvas-2" class="micrometer-canvas" width="180" height="62" aria-label="Micrometer 2 Measurement Dial"></canvas>
-                <div class="dock-row">
-                  <span id="dock-micrometer2-state" class="dock-status">STATE: OK</span>
-                  <span id="dock-micrometer2-hint" class="dock-status">B2 Dial · Drag / Wheel</span>
-                </div>
-              </div>
-            </div>
-          </aside>
-        </div>
-
-        <section id="controls-quick-modal" class="screen-overlay screen-modal" aria-label="Keyboard and Mouse Quick Guide" hidden>
-          <div class="modal-card modal-card--wide glass-panel">
-            <div class="modal-badge">CONTROLS CHEATSHEET</div>
-            <h2 class="modal-title">Keyboard &amp; Mouse Controls</h2>
-
-            <div class="controls-cheatsheet">
-              <div>
-                <h3>Bridges &amp; Nodes</h3>
-                <dl>
-                  <dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Select previous / next bridge or mirror</dd>
-                  <dt><kbd>=</kbd> / <kbd>-</kbd></dt><dd>Raise / lower deck height</dd>
-                  <dt><kbd>Q</kbd> / <kbd>E</kbd></dt><dd>Narrow / widen span</dd>
-                  <dt><kbd>T</kbd> / <kbd>Y</kbd></dt><dd>Stiffen / loosen bridge</dd>
-                  <dt><kbd>K</kbd></dt><dd>Commit calibration node</dd>
-                  <dt>Drag deck</dt><dd>Direct vertical adjustment</dd>
-                  <dt>Drag anchor</dt><dd>Direct span-width adjustment</dd>
-                </dl>
-              </div>
-              <div>
-                <h3>Mirrors &amp; Switches</h3>
-                <dl>
-                  <dt><kbd>M</kbd> / <kbd>N</kbd></dt><dd>Rotate selected mirror +45° / −45°</dd>
-                  <dt>Click panel</dt><dd>Rotate that mirror +45° (debounced)</dd>
-                  <dt><kbd>F</kbd></dt><dd>Toggle selected switch (drives bound mirrors)</dd>
-                  <dt><kbd>X</kbd></dt><dd>Cycle switches</dd>
-                  <dt>Switch ON</dt><dd>Bound mirrors rotate +45°</dd>
-                  <dt>Switch OFF</dt><dd>Bound mirrors rotate −45°</dd>
-                </dl>
-              </div>
-              <div>
-                <h3>Micrometer &amp; Marble</h3>
-                <dl>
-                  <dt><kbd>Z</kbd></dt><dd>Zero micrometer dial</dd>
-                  <dt>Drag dial / wheel</dt><dd>Coarse &amp; fine thimble adjust</dd>
-                  <dt><kbd>Shift</kbd>+<kbd>WASD</kbd></dt><dd>Fine micrometer nudge</dd>
-                  <dt><kbd>G</kbd></dt><dd>Release marble onto bridge</dd>
-                  <dt><kbd>P</kbd> / <kbd>Space</kbd></dt><dd>Pause / resume</dd>
-                  <dt><kbd>R</kbd></dt><dd>Restart current level</dd>
-                </dl>
-              </div>
-              <div>
-                <h3>Wind &amp; Calibration Flow</h3>
-                <dl>
-                  <dt>HUD pill</dt><dd>Live wind tag (CALM / BREEZE / GUST / GALE)</dd>
-                  <dt>Border ring</dt><dd>Amber = WARN, red = DANGER</dd>
-                  <dt>Damper switch</dt><dd>Cuts effective wind to 25%</dd>
-                  <dt>1</dt><dd>Match target <em>width</em> and <em>deck height</em></dd>
-                  <dt>2</dt><dd>Wait for node status <strong>READY</strong>, press <kbd>K</kbd></dd>
-                  <dt>3</dt><dd>Rotate mirrors to their target angles (45° steps)</dd>
-                  <dt>4</dt><dd>All mirrors <strong>ALIGNED</strong> releases the barrier</dd>
-                  <dt>5</dt><dd>Press <kbd>G</kbd> to release marble — wait for a LULL</dd>
-                  <dt>6</dt><dd>Guide marble to the summit gate</dd>
-                </dl>
-              </div>
-            </div>
-
-            <div class="modal-actions">
-              <button type="button" id="btn-controls-close" class="menu-btn menu-btn--primary menu-btn--compact">
-                <span class="menu-btn-text"><strong>Back to Calibration (Esc or ?)</strong></span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section id="screen-main-menu" class="screen-overlay screen-main-menu is-active" data-screen="MAIN_MENU" aria-label="Main Menu">
-          <div class="main-menu-layout">
-            <div class="main-menu-panel glass-panel">
-              <div class="title-eyebrow"><span class="eyebrow-dot"></span><span>ALPINE ENGINEERING PUZZLE LAB</span></div>
-              <h1 class="hero-title">Cable-Sheave Calibration Challenge</h1>
-              <p class="hero-subtitle">Calibrate mountain pylon roller batteries, balance haul-cable tension, align suspended bridges with micrometer precision, and safely guide aerial tramways across five alpine passes.</p>
-              <div class="menu-progress-strip">
-                <span id="menu-progress-pill" class="status-chip">0 / 5 Sectors Completed</span>
-                <span id="menu-next-sector-pill" class="status-chip status-chip--cyan">Next: LVL-01 &middot; Alpine Valley Crossing</span>
-              </div>
-              <nav class="main-menu-nav" aria-label="Main Menu Options">
-                <button type="button" id="menu-btn-play" class="menu-btn menu-btn--primary">
-                  <span class="menu-btn-text"><strong>Play</strong><small id="menu-play-sublabel">Launch LVL-01 &middot; Alpine Valley Crossing</small></span>
-                  <span class="menu-btn-arrow">&#8594;</span>
-                </button>
-                <button type="button" id="menu-btn-levels" class="menu-btn">
-                  <span class="menu-btn-text"><strong>Level Selection</strong><small>Choose from 5 mountain tramway sectors</small></span>
-                  <span class="menu-btn-arrow">&#8594;</span>
-                </button>
-                <button type="button" id="menu-btn-instructions" class="menu-btn">
-                  <span class="menu-btn-text"><strong>Instructions</strong><small>Micrometer precision, bridge calibration &amp; marble physics</small></span>
-                  <span class="menu-btn-arrow">&#8594;</span>
-                </button>
-                <button type="button" id="menu-btn-education" class="menu-btn" data-phase17-open-education>
-                  <span class="menu-btn-text"><strong>Learn</strong><small>How micrometers &amp; tolerances work</small></span>
-                  <span class="menu-btn-arrow">&#8594;</span>
-                </button>
-                <button type="button" id="menu-btn-settings" class="menu-btn">
-                  <span class="menu-btn-text"><strong>Settings</strong><small>Audio, telemetry HUD &amp; accessibility options</small></span>
-                  <span class="menu-btn-arrow">&#8594;</span>
-                </button>
-                <button type="button" id="menu-btn-exit" class="menu-btn menu-btn--danger">
-                  <span class="menu-btn-text"><strong>Exit</strong><small>Leave the calibration control station</small></span>
-                  <span class="menu-btn-arrow">&#8594;</span>
-                </button>
-              </nav>
-            </div>
-            <div class="scenery-showcase-badge">
-              <span class="showcase-tag">LIVE TRAMWAY SCENERY</span>
-              <strong id="menu-scenery-caption">LVL-01 &middot; Alpine Valley Crossing</strong>
-              <span class="showcase-hint">Observe cable sag, spinning sheaves &amp; mountain wind sway</span>
-            </div>
-          </div>
-        </section>
-
-        <section id="screen-level-select" class="screen-overlay screen-level-select" data-screen="LEVEL_SELECT" aria-label="Level Selection" hidden>
-          <div class="subscreen-container glass-panel">
-            <header class="subscreen-header">
-              <div class="subscreen-title-group">
-                <button type="button" id="levels-btn-back" class="back-btn">&#8592; Back</button>
-                <div><h2 class="subscreen-title">Sector Level Selection</h2><p class="subscreen-subtitle">Complete each mountain tramway sector to unlock the next elevation.</p></div>
-              </div>
-              <div class="subscreen-badges"><span id="levels-progress-summary" class="status-chip status-chip--cyan">1 / 5 Unlocked</span></div>
-            </header>
-            <div id="level-cards-grid" class="level-cards-grid" role="list" aria-label="Five Playable Mountain Tramway Levels"></div>
-            <footer class="subscreen-footer"><span class="footer-note">Tip: Hover an unlocked sector card to preview its alpine mountain biome in the background.</span></footer>
-          </div>
-        </section>
-
-        <section id="screen-instructions" class="screen-overlay screen-instructions" data-screen="INSTRUCTIONS" aria-label="Instructions" hidden>
-          <div class="subscreen-container glass-panel">
-            <header class="subscreen-header">
-              <div class="subscreen-title-group">
-                <button type="button" id="instructions-btn-back" class="back-btn">&#8592; Back</button>
-                <div><h2 class="subscreen-title">Field Manual &amp; Instructions</h2><p class="subscreen-subtitle">Learn how mountain tramway sheaves support haul cables and how to calibrate bridges with micrometer precision.</p></div>
-              </div>
-              <button type="button" id="instructions-btn-play" class="action-pill-btn">Start Calibration &#8594;</button>
-            </header>
-            <div class="instructions-grid"></div>
-          </div>
-        </section>
-
-        <section id="screen-settings" class="screen-overlay screen-settings" data-screen="SETTINGS" aria-label="Settings" hidden>
-          <div class="subscreen-container subscreen-container--compact glass-panel">
-            <header class="subscreen-header">
-              <div class="subscreen-title-group">
-                <button type="button" id="settings-btn-back" class="back-btn">&#8592; Back</button>
-                <div><h2 class="subscreen-title">System Settings</h2><p class="subscreen-subtitle">Configure audio feedback, engineering HUD overlays, and saved progression.</p></div>
-              </div>
-              <span class="status-chip status-chip--emerald">Auto-Saved</span>
-            </header>
-            <div class="settings-list">
-              <div class="setting-row"><div class="setting-copy"><strong>Master Audio Volume</strong><small>Adjust synthesized interface sound level</small></div><div class="volume-control"><input type="range" id="setting-volume" min="0" max="100" step="5" value="60" /><span id="setting-volume-value" class="volume-readout">60%</span></div></div>
-              <div class="setting-row setting-row--danger"><div class="setting-copy"><strong>Reset Sector Progression</strong><small>Re-lock Levels 2–5 and clear saved scores</small></div><button type="button" id="setting-reset-progress" class="danger-outline-btn">Reset Progress</button></div>
-            </div>
-          </div>
-        </section>
-
-        <section id="screen-pause-menu" class="screen-overlay screen-modal" data-screen="PAUSED" aria-label="Pause Menu" hidden>
-          <div class="modal-card glass-panel">
-            <div class="modal-badge">SIMULATION PAUSED</div>
-            <h2 class="modal-title">Pause Menu</h2>
-            <p id="pause-level-subtitle" class="modal-subtitle">LVL-01 &middot; Alpine Valley Crossing</p>
-            <div id="pause-calibration-summary" class="modal-stat-pill">0 / 1 Towers Within Tolerance</div>
-            <div id="pause-bridge-summary" class="modal-stat-pill">0 / 1 Nodes SAFE</div>
-            <div id="pause-mirror-summary" class="modal-stat-pill">Mirrors: 0 / 0 Aligned</div>
-            <div id="pause-micrometer-summary" class="modal-stat-pill">Micrometer: 0.000 mm</div>
-            <nav class="modal-actions" aria-label="Pause Menu Options">
-              <button type="button" id="pause-btn-resume" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Resume Simulation</strong></span></button>
-              <button type="button" id="pause-btn-restart" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Restart Level</strong></span></button>
-              <button type="button" id="pause-btn-levels" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Level Selection</strong></span></button>
-              <button type="button" id="pause-btn-instructions" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Instructions</strong></span></button>
-              <button type="button" id="pause-btn-education" class="menu-btn menu-btn--compact" data-phase17-open-education><span class="menu-btn-text"><strong>Learn: Micrometer &amp; Tolerance</strong></span></button>
-              <button type="button" id="pause-btn-settings" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Settings</strong></span></button>
-              <button type="button" id="pause-btn-main-menu" class="menu-btn menu-btn--danger menu-btn--compact"><span class="menu-btn-text"><strong>Return to Main Menu</strong></span></button>
-            </nav>
-          </div>
-        </section>
-
-        <section id="screen-level-complete" class="screen-overlay screen-modal" data-screen="LEVEL_COMPLETE" aria-label="Level Complete" hidden>
-          <div class="modal-card modal-card--wide glass-panel">
-            <div id="complete-level-badge" class="modal-badge modal-badge--emerald">SECTOR CALIBRATED</div>
-            <h2 id="complete-level-title" class="modal-title">Level Complete!</h2>
-            <p id="complete-unlock-notice" class="modal-subtitle">Next sector unlocked</p>
-            <div class="complete-metrics-grid">
-              <div class="metric-box"><span>Alignment Accuracy</span><strong id="complete-accuracy">100%</strong></div>
-              <div class="metric-box"><span>Sector Time</span><strong id="complete-time">0.0s</strong></div>
-              <div class="metric-box"><span>Towers Calibrated</span><strong id="complete-towers">1 / 1</strong></div>
-              <div class="metric-box"><span>Calibration Nodes</span><strong id="complete-bridges">1 / 1</strong></div>
-              <div class="metric-box"><span>Micrometer Precision</span><strong id="complete-micrometer">±5 µm</strong></div>
-              <div id="complete-extra-box" class="metric-box"><span id="complete-extra-label">Mirror Relay</span><strong id="complete-extra-value">0 / 0</strong></div>
-            </div>
-            <div class="modal-actions modal-actions--row">
-              <button type="button" id="complete-btn-next" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Next Sector &#8594;</strong></span></button>
-              <button type="button" id="complete-btn-replay" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Replay</strong></span></button>
-              <button type="button" id="complete-btn-levels" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Level Select</strong></span></button>
-              <button type="button" id="complete-btn-main-menu" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Main Menu</strong></span></button>
-            </div>
-          </div>
-        </section>
-
-        <section id="screen-level-failed" class="screen-overlay screen-modal" data-screen="LEVEL_FAILED" aria-label="Level Failed" hidden>
-          <div class="modal-card modal-card--wide glass-panel">
-            <div id="failed-level-badge" class="modal-badge modal-badge--danger">SECTOR FAILED</div>
-            <h2 id="failed-level-title" class="modal-title">Calibration Failed</h2>
-            <p id="failed-level-reason" class="modal-subtitle">All marble attempts were lost on the canyon route.</p>
-            <div class="complete-metrics-grid">
-              <div class="metric-box"><span>Bridge Nodes</span><strong id="failed-bridges">0 / 5</strong></div>
-              <div class="metric-box"><span id="failed-extra-label">Mirrors Aligned</span><strong id="failed-mirrors">0 / 3</strong></div>
-              <div class="metric-box"><span>Attempts Left</span><strong id="failed-lives">0 / 3</strong></div>
-            </div>
-            <div class="modal-actions modal-actions--row">
-              <button type="button" id="failed-btn-retry" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Retry Level (R)</strong></span></button>
-              <button type="button" id="failed-btn-levels" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Level Select</strong></span></button>
-              <button type="button" id="failed-btn-main-menu" class="menu-btn menu-btn--compact"><span class="menu-btn-text"><strong>Main Menu</strong></span></button>
-            </div>
-          </div>
-        </section>
-
-        <section id="screen-exit" class="screen-overlay screen-modal" data-screen="EXIT" aria-label="Exit Screen" hidden>
-          <div class="modal-card glass-panel">
-            <div class="modal-badge">CONTROL STATION STANDBY</div>
-            <h2 class="modal-title">Session Closed</h2>
-            <p class="modal-subtitle">Thank you for playing <strong>Cable-Sheave Calibration Challenge</strong>.</p>
-            <p id="exit-status-note" class="exit-status-note" hidden></p>
-            <div class="modal-actions">
-              <button type="button" id="exit-btn-return" class="menu-btn menu-btn--primary menu-btn--compact"><span class="menu-btn-text"><strong>Return to Main Menu</strong></span></button>
-              <button type="button" id="exit-btn-close-tab" class="menu-btn menu-btn--danger menu-btn--compact"><span class="menu-btn-text"><strong>Close Browser Tab</strong></span></button>
-            </div>
-          </div>
-        </section>
-
-        <div id="toast-banner" class="toast-banner" role="status" aria-live="polite" hidden></div>
-
-        <div id="phase17-hint" class="phase17-hint" role="status" aria-live="polite">
-          <span class="phase17-hint-icon" aria-hidden="true">💡</span>
-          <span id="phase17-hint-text" class="phase17-hint-text"></span>
-        </div>
-
-        <div id="phase17-progress-badge" class="phase17-progress-badge" aria-live="polite">
-          0 / 5 Sectors · 0 ★ · 0 pts
-        </div>
-
-        <section id="phase17-summary" class="screen-overlay screen-modal phase17-summary" aria-label="Level Performance Summary" hidden>
-          <div class="modal-card modal-card--wide glass-panel">
-            <div class="modal-badge modal-badge--emerald">PHASE 17 · PERFORMANCE SUMMARY</div>
-            <h2 class="modal-title">Level Performance Summary</h2>
-            <div class="phase17-summary-header">
-              <div id="phase17-summary-grade"></div>
-              <div id="phase17-summary-stars" class="phase17-stars" aria-label="Star rating"></div>
-              <div id="phase17-summary-score" class="phase17-total-score">0 pts</div>
-              <div id="phase17-summary-max" class="phase17-summary-max">out of 0 pts</div>
-            </div>
-            <div class="phase17-summary-body">
-              <div id="phase17-summary-breakdown" class="phase17-breakdown"></div>
-              <div id="phase17-summary-education" class="phase17-education-stack"></div>
-            </div>
-            <div class="modal-actions modal-actions--row">
-              <button type="button" id="phase17-summary-close" class="menu-btn menu-btn--primary menu-btn--compact">
-                <span class="menu-btn-text"><strong>Continue</strong></span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section id="phase17-education-modal" class="screen-overlay screen-modal phase17-education-modal" aria-label="Educational Reference" hidden>
-          <div class="modal-card modal-card--wide glass-panel">
-            <div class="modal-badge">PHASE 17 · LEARNING REFERENCE</div>
-            <h2 class="modal-title">Micrometer &amp; Bridge Measurement</h2>
-            <div id="phase17-education-body" class="phase17-education-stack"></div>
-            <div class="modal-actions">
-              <button type="button" id="phase17-education-close" class="menu-btn menu-btn--primary menu-btn--compact">
-                <span class="menu-btn-text"><strong>Close</strong></span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <div id="phase18-live-region" class="sr-only" aria-live="polite"></div>
-
-        <div id="phase19-perf-host" class="phase19-perf-host" aria-hidden="true"></div>
-        <div id="phase19-test-toast" class="phase19-test-toast" role="status" aria-live="polite" hidden></div>
-
-        <noscript><div class="noscript-banner">JavaScript is required to run Cable-Sheave Calibration Challenge.</div></noscript>
+    <div class="dock">
+      <section class="panel">
+        <h2>1 · Light the beam</h2>
+        <div id="switches" class="row"></div>
+        <button id="btnHint" class="ghost">💡 Hint (H)</button>
       </section>
-    </main>
 
-    <!-- Phase 20: fail-fast module check + game loop guard -->
-    <script>
-      window.__startGameLoop = window.__startGameLoop || function () {
-        if (window.__loopStarted) return;
-        window.__loopStarted = true;
-        if (typeof window.__bootGame === "function") {
-          try { window.__bootGame(); } catch (e) { console.error("[boot]", e); }
-        }
-      };
+      <section class="panel mic">
+        <h2>2 · Set the bridges</h2>
+        <div id="tabs" class="row"></div>
+        <div class="micbody">
+          <canvas id="dial" width="260" height="130" title="Drag left or right, or use the mouse wheel"></canvas>
+          <div>
+            <output id="reading"></output>
+            <div id="target"></div>
+            <div id="verdict"></div>
+          </div>
+        </div>
+        <div class="steps">
+          <button data-step="-100">−1.00</button><button data-step="-10">−0.10</button><button data-step="-1">−0.01</button>
+          <button data-step="1">+0.01</button><button data-step="10">+0.10</button><button data-step="100">+1.00</button>
+        </div>
+      </section>
 
-      window.addEventListener("load", function () {
-        const required = [
-          "AdjustableBridge", "Marble", "Micrometer", "Micrometer2",
-          "Switches", "Mirrors", "Wind", "Levels"
-        ];
-        const missing = required.filter(function (name) {
-          return typeof window[name] === "undefined";
-        });
-        if (missing.length > 0) {
-          const msg = "Missing game modules: " + missing.join(", ") +
-            ". Check that all <script> files loaded (no 404s).";
-          console.error(msg);
-          const banner = document.createElement("div");
-          banner.textContent = msg;
-          banner.style.cssText =
-            "position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);" +
-            "background:#7f1d1d;color:#fff;padding:16px 24px;border-radius:8px;" +
-            "font:700 14px Segoe UI,sans-serif;z-index:99999;max-width:80vw;text-align:center;";
-          document.body.appendChild(banner);
-          return;
-        }
-        window.__startGameLoop();
-      });
-    </script>
+      <section class="panel">
+        <h2>3 · Roll the marble</h2>
+        <div id="windText"></div>
+        <div id="windBar"><i></i></div>
+        <button id="btnRoll" class="primary">Roll ▶ (Space)</button>
+      </section>
+    </div>
+  </main>
 
-    <script src="levels/levels.js"></script>
-    <script src="wind.js"></script>
-    <script src="marble.js"></script>
-    <script src="bridge.js"></script>
-    <script src="micrometer.js"></script>
-    <script src="switches.js"></script>
-    <script src="mirrors.js"></script>
-    <script src="script.js"></script>
-    <script src="phase13.js"></script>
-    <script src="phase16.js"></script>
-    <script src="phase16-bootstrap.js"></script>
-    <script src="phase17.js"></script>
-    <script src="phase17-bootstrap.js"></script>
-    <script src="phase18.js"></script>
-    <script src="phase18-bootstrap.js"></script>
-    <script src="phase19.js"></script>
-    <script src="phase19-bootstrap.js"></script>
-  </body>
+  <!-- Dialogue -->
+  <div id="dialogue" class="overlay" hidden>
+    <div class="talk">
+      <div class="face big" id="dFace"></div>
+      <div class="words">
+        <strong id="dName"></strong> <small id="dRole"></small>
+        <p id="dText"></p>
+        <div class="row end">
+          <button id="dSkip" class="ghost">Skip story</button>
+          <button id="dNext" class="primary">Next (Enter)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Results, pause and help -->
+  <div id="modal" class="overlay" hidden>
+    <div class="card small">
+      <h2 id="mTitle"></h2>
+      <div id="mBody"></div>
+      <div id="mButtons" class="row"></div>
+    </div>
+  </div>
+
+  <script src="js/levels.js"></script>
+  <script src="js/story.js"></script>
+  <script src="js/game.js"></script>
+</body>
 </html>
