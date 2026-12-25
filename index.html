@@ -1,103 +1,711 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gondola Micrometer</title>
-  <link rel="stylesheet" href="css/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G0884: Gondola Micrometer</title>
+<meta name="claude:search" content="A two-level 2D physics puzzle game drawn on canvas. The player reads and turns a micrometer dial to align bridges on a mountain tramway, rotates mirror panels, times crosswinds and rolls a marble to a gondola cabin.">
+<style>
+  html,body{margin:0;height:100%;background:#0b1626;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center}
+  canvas{display:block;touch-action:none;user-select:none;outline:none}
+</style>
 </head>
 <body>
-  <!-- Title and level select -->
-  <section id="menu" class="screen">
-    <div class="card">
-      <p class="eyebrow">G0884 · A story in five stations</p>
-      <h1>Gondola Micrometer</h1>
-      <p>A landslide has cut off Kurinji village. Reopen the old mountain tramway and get the medicine up before the storm closes in.</p>
-      <div id="levelList" class="levels"></div>
-      <div class="row">
-        <button id="btnHow" class="ghost">How to play</button>
-        <button id="btnReset" class="ghost">Reset progress</button>
-      </div>
-    </div>
-  </section>
+<canvas id="game" width="1280" height="720" tabindex="0" aria-label="Gondola Micrometer puzzle game"></canvas>
+<script>
+"use strict";
+/* ========== 1. Setup ========== */
+const W = 1280, H = 720, G = 600, R = 11, PX_GAP = 12;
+const cv = document.getElementById("game"), c = cv.getContext("2d");
+function fit(){
+  const s = Math.min(innerWidth / W, innerHeight / H), d = Math.min(devicePixelRatio || 1, 2);
+  cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
+  cv.width = Math.round(W * s * d); cv.height = Math.round(H * s * d);
+  c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+}
+addEventListener("resize", fit); fit();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
 
-  <!-- Game -->
-  <main id="game" hidden>
-    <header>
-      <button id="btnMenu" class="ghost">☰ Menu</button>
-      <strong id="levelName"></strong>
-      <span id="lives" class="pill"></span>
-      <span id="timer" class="pill"></span>
-      <button id="btnSound" class="ghost">🔊</button>
-      <button id="btnRestart" class="ghost">↻ Restart (R)</button>
-    </header>
+/* ========== 2. Sound (synthesised with WebAudio) ========== */
+const Snd = {
+  ac: null, muted: false, roll: null, wind: null,
+  init(){
+    if (this.ac) { if (this.ac.state === "suspended") this.ac.resume(); return; }
+    const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+    this.ac = new A();
+    const buf = this.ac.createBuffer(1, this.ac.sampleRate * 2, this.ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const loop = (type, freq) => {
+      const s = this.ac.createBufferSource(), f = this.ac.createBiquadFilter(), g = this.ac.createGain();
+      s.buffer = buf; s.loop = true; f.type = type; f.frequency.value = freq; g.gain.value = 0;
+      s.connect(f).connect(g).connect(this.ac.destination); s.start(); return { g, f };
+    };
+    this.roll = loop("lowpass", 260); this.wind = loop("bandpass", 500);
+  },
+  tone(f, dur, type = "square", vol = 0.06, when = 0, to = f){
+    if (!this.ac || this.muted) return;
+    const t = this.ac.currentTime + when, o = this.ac.createOscillator(), g = this.ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(this.ac.destination); o.start(t); o.stop(t + dur);
+  },
+  last: 0,
+  turn(){ const n = performance.now(); if (n - this.last > 45) { this.last = n; this.tone(1900, .025, "square", .025); } },
+  click(){ this.tone(700, .05); },
+  clampOn(){ this.tone(320, .08); this.tone(960, .18, "triangle", .09, .07); },
+  error(){ this.tone(150, .25, "sawtooth", .08); },
+  toggle(){ this.tone(220, .06); this.tone(400, .25, "triangle", .08, .05, 900); },
+  release(){ this.tone(500, .15, "sine", .1, 0, 250); },
+  fall(){ this.tone(700, .9, "sine", .14, 0, 70); },
+  win(){ [523, 659, 784, 1047].forEach((f, i) => this.tone(f, .35, "triangle", .12, i * .13)); },
+  ambient(speed, wind){
+    if (!this.roll) return;
+    const t = this.ac.currentTime;
+    this.roll.g.gain.setTargetAtTime(this.muted ? 0 : clamp(speed / 1400, 0, .22), t, .05);
+    this.wind.g.gain.setTargetAtTime(this.muted ? 0 : Math.abs(wind) * .09, t, .2);
+    this.wind.f.frequency.setTargetAtTime(350 + Math.abs(wind) * 500, t, .2);
+  }
+};
 
-    <div id="next" role="status" aria-live="polite"></div>
+/* ========== 3. Level data ========== */
+const seg = (x1, y1, x2, y2, o = {}) => Object.assign({ x1, y1, x2, y2, type: "plat" }, o);
+const LEVELS = [
+  {
+    name: "Calm Pass", tol: 0.03, wind: false, sequence: false, timeLimit: 0, goalX: 1130,
+    start: { x: 62 }, endY: 337,
+    nodes: [
+      { id: "A", target: 2.00, start: 0.80, label: "SET 2.00", tip: "whole millimetres" },
+      { id: "B", target: 3.50, start: 4.20, label: "SET 3.50", tip: "a half-millimetre line" },
+      { id: "C", target: 5.27, start: 5.00, label: "SET 5.27", tip: "thimble hundredths" }
+    ],
+    mirrors: []
+  },
+  {
+    name: "Crosswind Gorge", tol: 0.02, wind: true, sequence: true, timeLimit: 240, goalX: 1185,
+    start: { x: 48 }, endY: 322,
+    nodes: [
+      { id: "A", target: 4.73, start: 3.10, label: "SET 4.73" },
+      { id: "B", target: 7.18, start: 6.00, label: "A + 2.45" },
+      { id: "C", target: 6.45, start: 8.00, label: "B − 0.73" }
+    ],
+    mirrors: [{ id: 1, x: 445, y: 250, start: 2 }, { id: 2, x: 828, y: 334, start: 0 }]
+  }
+];
 
-    <div class="stage">
-      <canvas id="view" width="1200" height="600" aria-label="Mirror relay and canyon bridges"></canvas>
-      <div id="radio" hidden><span class="face"></span><p></p></div>
-    </div>
+/* Wind repeats every 12 s: long calm, gust right, short lull, gust left. */
+function windAt(t){
+  if (!S.L.wind) return 0;
+  const p = ((t % 12) + 12) % 12;
+  if (p < 6) return 0.12 * Math.sin(p / 6 * Math.PI * 2);
+  if (p < 8.6) return Math.sin((p - 6) / 2.6 * Math.PI);
+  if (p < 9.4) return 0;
+  return -Math.sin((p - 9.4) / 2.6 * Math.PI);
+}
 
-    <div class="dock">
-      <section class="panel">
-        <h2>1 · Light the beam</h2>
-        <div id="switches" class="row"></div>
-        <button id="btnHint" class="ghost">💡 Hint (H)</button>
-      </section>
+/* ========== 4. Game state ========== */
+const S = {
+  screen: "title", li: 0, L: LEVELS[0], nodes: [], mirrors: [], sel: 0, marble: null, t: 0, timer: 0,
+  msg: "", msgColor: "#fff", msgT: 0, tut: -1, particles: [], done: [false, false], reason: "",
+  endDelay: 0, attempts: 0, shake: 0, instrBack: "title", flash: 0, flashColor: "#f00"
+};
+function say(text, color = "#fff", secs = 3){ S.msg = text; S.msgColor = color; S.msgT = secs; }
 
-      <section class="panel mic">
-        <h2>2 · Set the bridges</h2>
-        <div id="tabs" class="row"></div>
-        <div class="micbody">
-          <canvas id="dial" width="260" height="130" title="Drag left or right, or use the mouse wheel"></canvas>
-          <div>
-            <output id="reading"></output>
-            <div id="target"></div>
-            <div id="verdict"></div>
-          </div>
-        </div>
-        <div class="steps">
-          <button data-step="-100">−1.00</button><button data-step="-10">−0.10</button><button data-step="-1">−0.01</button>
-          <button data-step="1">+0.01</button><button data-step="10">+0.10</button><button data-step="100">+1.00</button>
-        </div>
-      </section>
+function startLevel(i, tutorial = i === 0){
+  S.li = i; S.L = LEVELS[i];
+  S.nodes = S.L.nodes.map(n => ({ ...n, value: n.start, clamped: false }));
+  S.mirrors = S.L.mirrors.map(m => ({ ...m, o: m.start, angle: m.start * 45 }));
+  S.sel = 0; S.t = 0; S.timer = S.L.timeLimit; S.particles = []; S.attempts = 0; S.drag = null;
+  S.tut = tutorial && i === 0 ? 0 : -1;
+  resetMarble(); S.screen = "play";
+  say(i === 0 ? "Calibrate every bridge, clamp it, then release the marble."
+              : "Clamp nodes A → B → C, set both mirrors, and release in a calm spell.", "#ffe28a", 6);
+}
+function resetMarble(){
+  const s = buildRoute()[0], x = S.L.start.x;
+  S.marble = { x, y: yOn(s, x) - R, v: 0, vx: 0, vy: 0, i: 0, state: "ready", rot: 0, stall: 0 };
+  S.endDelay = 0;
+}
 
-      <section class="panel">
-        <h2>3 · Roll the marble</h2>
-        <div id="windText"></div>
-        <div id="windBar"><i></i></div>
-        <button id="btnRoll" class="primary">Roll ▶ (Space)</button>
-      </section>
-    </div>
-  </main>
+/* ========== 5. Bridges, mirrors and routes ========== */
+const err = n => Math.round((n.value - n.target) * 100) / 100;
+const onTarget = n => Math.abs(err(n)) <= S.L.tol + 1e-9;
+function bridgeOffset(n){
+  if (n.clamped) return 0;
+  if (onTarget(n)) return 8;                       // correct, but still loose
+  const e = err(n); return clamp(e * 22, -30, 30) + Math.sign(e) * 8;
+}
+function bridge(k, x1, y1, x2, y2){
+  const off = bridgeOffset(S.nodes[k]), dx = (S.L.wind && k > 0) ? windAt(S.t) * 30 : 0;
+  return seg(x1 + dx, y1 + off, x2 + dx, y2 + off, { type: "bridge", node: k, bx1: x1, by1: y1, bx2: x2, by2: y2 });
+}
+/* The route is an ordered list of track pieces from left to right. */
+function buildRoute(){
+  if (S.li === 0) return [
+    seg(40, 190, 200, 232), bridge(0, 200, 232, 360, 246), seg(360, 246, 480, 266),
+    bridge(1, 480, 266, 650, 281), seg(650, 281, 770, 301), bridge(2, 770, 301, 940, 317),
+    seg(940, 317, 1240, 337, { dest: true })
+  ];
+  const r = [seg(30, 160, 170, 200), bridge(0, 170, 200, 330, 216), seg(330, 216, 400, 228)];
+  const p1 = S.mirrors[0].o;
+  if (p1 === 0) { r.push(seg(400, 228, 490, 232, { type: "panel" }), seg(490, 232, 690, 248, { type: "spur" })); return r; }
+  if (p1 === 2) { r.push({ type: "wall", x1: 434, x2: 456, y1: 228, y2: 228 }); return r; }
+  if (p1 === 3) { r.push(seg(400, 228, 464, 164, { type: "panel" })); return r; }
+  r.push(seg(400, 228, 490, 318, { type: "panel" }), seg(490, 318, 560, 330), bridge(1, 560, 330, 720, 345), seg(720, 345, 790, 355));
+  const p2 = S.mirrors[1].o;
+  if (p2 === 0) { r.push(seg(790, 355, 870, 357, { type: "panel" }), seg(870, 357, 1010, 370, { type: "spur" })); return r; }
+  if (p2 === 2) { r.push({ type: "wall", x1: 818, x2: 840, y1: 355, y2: 355 }); return r; }
+  if (p2 === 1) { r.push(seg(790, 355, 854, 419, { type: "panel" })); return r; }
+  r.push(seg(790, 355, 860, 285, { type: "panel" }), seg(860, 285, 930, 292), bridge(2, 930, 292, 1090, 306), seg(1090, 306, 1250, 322, { dest: true }));
+  return r;
+}
+const yOn = (s, x) => lerp(s.y1, s.y2, (x - s.x1) / (s.x2 - s.x1));
 
-  <!-- Dialogue -->
-  <div id="dialogue" class="overlay" hidden>
-    <div class="talk">
-      <div class="face big" id="dFace"></div>
-      <div class="words">
-        <strong id="dName"></strong> <small id="dRole"></small>
-        <p id="dText"></p>
-        <div class="row end">
-          <button id="dSkip" class="ghost">Skip story</button>
-          <button id="dNext" class="primary">Next (Enter)</button>
-        </div>
-      </div>
-    </div>
-  </div>
+/* ========== 6. Player actions ========== */
+const rolling = () => S.marble.state === "rolling";
+function selectNode(k){ if (k < 0 || k >= S.nodes.length) return; S.sel = k; Snd.click(); tutEvent("select"); }
+function setValue(v){
+  const n = S.nodes[S.sel];
+  if (n.clamped) return say(`Node ${n.id} is clamped. Unclamp it to adjust.`, "#ffd166", 2);
+  if (rolling()) return say("The dial is locked while the marble rolls.", "#ffd166", 2);
+  const nv = Math.round(clamp(v, 0, 10) * 100) / 100;
+  if (nv === n.value) return;
+  const was = onTarget(n); n.value = nv; Snd.turn();
+  if (!was && onTarget(n)) { say(`Node ${n.id} on target. Clamp it (C).`, "#7dffa0"); Snd.tone(1200, .12, "sine", .1); }
+}
+const adjust = d => setValue(S.nodes[S.sel].value + d);
+function toggleClamp(){
+  const n = S.nodes[S.sel];
+  if (rolling()) return;
+  if (n.clamped) {
+    n.clamped = false; Snd.click();
+    if (S.L.sequence) S.nodes.slice(S.sel + 1).forEach(m => m.clamped = false);
+    return say(`Node ${n.id} unclamped.`, "#ffd166");
+  }
+  if (S.L.sequence && S.nodes.slice(0, S.sel).some(m => !m.clamped)) {
+    Snd.error(); flash("#ff5c5c");
+    return say("Wrong sequence: clamp A first, then B, then C.", "#ff8b8b");
+  }
+  if (!onTarget(n)) {
+    Snd.error(); flash("#ff5c5c"); S.shake = .25; const e = err(n);
+    return say(`Misaligned: reading is ${Math.abs(e).toFixed(2)} mm ${e > 0 ? "too high" : "too low"}.`, "#ff8b8b");
+  }
+  n.clamped = true; Snd.clampOn(); flash("#54e68a");
+  const s = buildRoute().find(q => q.node === S.sel);
+  if (s) burst((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2, "#8dffb0", 24);
+  say(`Bridge ${n.id} calibrated: accuracy ${accuracy(n)}%.`, "#7dffa0");
+  const nx = S.nodes.findIndex(m => !m.clamped);
+  if (nx >= 0) S.sel = nx;
+  tutEvent("clamp");
+}
+const accuracy = n => Math.max(0, Math.round(100 - Math.abs(err(n)) * 100));
+function toggleMirror(k){
+  const m = S.mirrors[k]; if (!m) return;
+  if (rolling() && S.marble.x > (k === 0 ? 385 : 775)) return say("Too late: the marble is already there.", "#ffd166", 2);
+  m.o = (m.o + 1) % 4; m.turn = (m.turn || 0) + 1; Snd.toggle();
+  say(`Mirror ${m.id} → ${m.o * 45}°: ${mirrorText(k)}`, "#9fe8ff");
+}
+function mirrorText(k){
+  return (k === 0 ? ["straight to the upper spur", "chute down to the lower deck", "wall", "ramp into open air"]
+                  : ["straight to the lower spur", "drop into the gorge", "wall", "ramp up to the upper deck"])[S.mirrors[k].o];
+}
+function release(){
+  if (S.marble.state !== "ready") return;
+  S.marble.state = "rolling"; S.marble.v = 30; S.attempts++; Snd.release(); tutEvent("release");
+  say("Marble released!", "#ffe28a", 2);
+}
+function flash(col){ S.flash = .35; S.flashColor = col; }
+function burst(x, y, color, n){
+  for (let i = 0; i < n; i++) S.particles.push({ x, y, vx: (Math.random() - .5) * 260, vy: -Math.random() * 240, life: .6 + Math.random() * .8, color });
+}
 
-  <!-- Results, pause and help -->
-  <div id="modal" class="overlay" hidden>
-    <div class="card small">
-      <h2 id="mTitle"></h2>
-      <div id="mBody"></div>
-      <div id="mButtons" class="row"></div>
-    </div>
-  </div>
+/* ========== 7. Marble physics ========== */
+function drop(reason, vx, vy){
+  const m = S.marble; m.state = "falling"; m.vx = vx; m.vy = vy; S.reason = reason; Snd.fall(); flash("#ff5c5c"); S.tut = -1;
+}
+function physics(dt){
+  const m = S.marble;
+  if (m.state === "falling") {
+    m.vy += G * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.rot += m.vx * dt / R;
+    if (m.y > 480) { burst(m.x, 478, "#bfe9ff", 30); m.state = "lost"; S.endDelay = .8; }
+    return;
+  }
+  if (m.state !== "rolling") return;
+  const route = buildRoute(), s = route[m.i];
+  if (s.type === "wall") return drop("A mirror panel at 90° blocked the track.", -90, -80);
+  const dx = s.x2 - s.x1, dy = s.y2 - s.y1, len = Math.hypot(dx, dy), cos = dx / len, sin = dy / len;
+  // rolling sphere on a slope (5/7 g sinθ) + wind − rolling resistance
+  let a = (5 / 7) * G * sin + windAt(S.t) * 55 * cos - (m.v > 0 ? 14 : -14) - 0.12 * m.v;
+  m.v = clamp(m.v + a * dt, -300, 430);
+  m.x += m.v * cos * dt; m.rot += m.v * dt / R;
+  if (m.x < s.x1 && m.i === 0) { m.x = s.x1; m.v = 0; }
+  if (m.x < s.x1 - PX_GAP && m.i > 0) return drop("Not enough speed to climb the ramp. A headwind slowed the marble.", m.v * cos, 0);
+  m.y = yOn(s, m.x) - R;
+  if (s.type === "spur" && m.x > s.x2 - 40) return drop("Unsafe route: that spur has a broken cable end.", m.v * cos, m.v * sin);
+  if (S.L.wind && s.node !== undefined && (m.x < s.x1 - PX_GAP)) return drop("The bridge swayed out from under the marble.", m.v * cos, 0);
+  if (s.dest && m.x >= S.L.goalX) return win();
+  if (m.x >= s.x2) {
+    const n = route[m.i + 1];
+    if (!n) return drop("The track ended in mid-air. Check the mirror angle.", m.v * cos, m.v * sin);
+    if (n.type === "wall") { if (m.x >= n.x1 - R) drop("A mirror panel at 90° blocked the track.", -m.v * .3, -90); return; }
+    const gap = n.x1 - s.x2, step = n.y1 - s.y2;
+    const who = n.node !== undefined ? n.node : s.node;
+    if (gap > PX_GAP) return drop(`Crosswind sway opened a gap at bridge ${S.nodes[who].id}. Release at a calmer moment.`, m.v * cos, m.v * sin);
+    if (Math.abs(step) > 5) {
+      const nd = S.nodes[who], why = onTarget(nd) && !nd.clamped ? "was on target but not clamped" : "was misaligned";
+      return drop(`Bridge ${nd.id} ${why}.`, step < 0 ? -m.v * .25 : m.v * cos, step < 0 ? -60 : 0);
+    }
+    m.i++;
+  }
+  m.stall = Math.abs(m.v) < 8 ? m.stall + dt : 0;
+  if (m.stall > 1.2) drop("The marble stalled and lost its momentum.", 0, 0);
+}
+function win(){
+  S.marble.state = "won"; S.done[S.li] = true; Snd.win(); S.tut = -1; S.endDelay = 1.8;
+  for (let i = 0; i < 6; i++) burst(200 + i * 190, 260, ["#ffd166", "#ff7b9c", "#7dffa0", "#8fd3ff"][i % 4], 30);
+}
 
-  <script src="js/levels.js"></script>
-  <script src="js/story.js"></script>
-  <script src="js/game.js"></script>
+/* ========== 8. Tutorial ========== */
+const TUT = [
+  { t: "Step 1 of 6 · Each bridge has its own micrometer node. Click bridge A (or its A button).", box: () => { const b = buildRoute()[1]; return [b.x1 - 4, b.y1 - 52, b.x2 - b.x1 + 8, 100]; }, on: "select", check: () => S.nodes[0].value !== S.nodes[0].start || S.nodes[0].clamped },
+  { t: "Step 2 of 6 · Reading = sleeve millimetres + half-mm line (if showing) + thimble × 0.01 mm. One full turn = 0.50 mm.", box: () => [24, 520, 475, 122], next: true, check: () => S.nodes[0].clamped },
+  { t: "Step 3 of 6 · Set node A to 2.00 mm: drag the round knob, use the − / + buttons, scroll, or press the arrow keys.", box: () => [494, 524, 170, 180], check: () => onTarget(S.nodes[0]) || S.nodes[0].clamped },
+  { t: "Step 4 of 6 · The needle is in the green zone. Press CLAMP (or C) to lock the bridge.", box: () => [880, 566, 182, 50], check: () => S.nodes[0].clamped },
+  { t: "Step 5 of 6 · Calibrate and clamp bridges B (3.50) and C (5.27) the same way.", box: () => [880, 516, 370, 44], check: () => S.nodes.every(n => n.clamped) },
+  { t: "Step 6 of 6 · All bridges are flush. Press RELEASE (or Space).", box: () => [1068, 566, 182, 50], on: "release" }
+];
+function tutEvent(e){ const s = TUT[S.tut]; if (s && s.on === e) S.tut = e === "release" ? -1 : S.tut + 1; }
+
+/* ========== 9. Update ========== */
+function update(dt){
+  S.msgT -= dt; S.flash = Math.max(0, S.flash - dt); S.shake = Math.max(0, S.shake - dt);
+  for (const p of S.particles) { p.vy += 420 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+  S.particles = S.particles.filter(p => p.life > 0);
+  if (S.screen !== "play") { Snd.ambient(0, 0); if (S.screen !== "instructions") S.t += dt; return; }
+  S.t += dt;
+  S.mirrors.forEach(m => { m.angle += ((m.start + (m.turn || 0)) * 45 - m.angle) * Math.min(1, dt * 14); });
+  while (TUT[S.tut] && TUT[S.tut].check && TUT[S.tut].check()) S.tut++;
+  physics(dt);
+  const mb = S.marble;
+  Snd.ambient(mb.state === "rolling" ? Math.abs(mb.v) : 0, windAt(S.t));
+  if (S.L.timeLimit && (mb.state === "ready" || mb.state === "rolling")) {
+    S.timer -= dt;
+    if (S.timer <= 0) { S.timer = 0; S.reason = "The storm closed the tramway before the marble arrived."; Snd.fall(); mb.state = "lost"; S.endDelay = .4; }
+  }
+  if (S.endDelay > 0 && (mb.state === "lost" || mb.state === "won")) {
+    S.endDelay -= dt;
+    if (S.endDelay <= 0) S.screen = mb.state === "won" ? "win" : "lose";
+  }
+}
+function retry(){
+  if (S.L.timeLimit && S.timer <= 0) return startLevel(S.li, false);
+  resetMarble(); S.screen = "play"; say("Calibration kept. Fix the problem and release again.", "#ffe28a");
+}
+
+/* ========== 10. Drawing helpers ========== */
+let buttons = [], mouse = { x: -1, y: -1 };
+function box(x, y, w, h, r, fill, stroke, lw = 2){
+  c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h);
+  if (fill) { c.fillStyle = fill; c.fill(); }
+  if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke(); }
+}
+function text(s, x, y, size = 16, color = "#fff", align = "left", weight = 600){
+  c.font = `${weight} ${size}px system-ui, "Segoe UI", sans-serif`; c.fillStyle = color; c.textAlign = align; c.textBaseline = "middle"; c.fillText(s, x, y);
+}
+function wrap(s, x, y, maxW, lh, size, color, align = "left"){
+  c.font = `600 ${size}px system-ui, "Segoe UI", sans-serif`;
+  let line = "";
+  for (const w of s.split(" ")) {
+    if (c.measureText(line + w).width > maxW && line) { text(line.trim(), x, y, size, color, align); line = ""; y += lh; }
+    line += w + " ";
+  }
+  text(line.trim(), x, y, size, color, align); return y + lh;
+}
+function line(x1, y1, x2, y2, color, lw = 2){ c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.strokeStyle = color; c.lineWidth = lw; c.stroke(); }
+function circle(x, y, r, fill, stroke, lw = 2){
+  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) { c.fillStyle = fill; c.fill(); }
+  if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke(); }
+}
+function button(x, y, w, h, label, fn, o = {}){
+  const hot = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
+  box(x, y, w, h, 9, o.fill || (hot ? "#3d6ea5" : "#254a75"), o.stroke || (hot ? "#cfe8ff" : "#5f8fc0"));
+  if (hot && o.fill) box(x, y, w, h, 9, "rgba(255,255,255,.15)");
+  text(label, x + w / 2, y + h / 2 + 1, o.size || 16, o.color || "#fff", "center", 700);
+  buttons.push({ x, y, w, h, fn });
+}
+
+/* ========== 11. Scenery (layered for depth) ========== */
+function mountains(base, amp, step, color, snow, shift){
+  for (let i = -1; i < W / step + 1; i++) {
+    const x = i * step + shift, h = amp * (0.65 + 0.35 * Math.abs(Math.sin(i * 2.3 + amp)));
+    c.fillStyle = color; c.beginPath(); c.moveTo(x - step * .85, base); c.lineTo(x, base - h); c.lineTo(x + step * .85, base); c.fill();
+    if (snow) {
+      const k = .3, w = step * .85 * k, y = base - h * (1 - k);
+      c.fillStyle = snow; c.beginPath(); c.moveTo(x, base - h); c.lineTo(x + w, y); c.lineTo(x + w * .35, y - 9); c.lineTo(x, y + 5); c.lineTo(x - w * .4, y - 8); c.lineTo(x - w, y); c.fill();
+    }
+  }
+}
+function cloud(x, y, s){
+  c.fillStyle = "rgba(255,255,255,.75)"; c.beginPath();
+  [[0, 0, 22], [28, -10, 28], [60, 0, 20], [30, 8, 30]].forEach(([a, b, r]) => { c.moveTo(x + a * s + r * s, y + b * s); c.arc(x + a * s, y + b * s, r * s, 0, 7); });
+  c.fill();
+}
+function gondola(x, y, color, sway){
+  c.save(); c.translate(x, y); c.rotate(sway);
+  line(0, 0, 0, 22, "#22324a", 3); circle(0, 0, 5, "#22324a");
+  box(-24, 22, 48, 36, 9, color, "#22324a");
+  box(-18, 28, 15, 15, 3, "#d9f4ff"); box(3, 28, 15, 15, 3, "#d9f4ff");
+  c.restore();
+}
+function scenery(){
+  const stormy = S.screen === "play" || S.screen === "win" || S.screen === "lose" ? S.L.wind : false;
+  const g = c.createLinearGradient(0, 0, 0, 500);
+  g.addColorStop(0, stormy ? "#3b4b78" : "#5fb0ee"); g.addColorStop(1, stormy ? "#c9b8c9" : "#e4f5ff");
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  if (!stormy) circle(1120, 140, 34, "#fff3b0");
+  const wind = S.L.wind && S.screen === "play" ? windAt(S.t) : 0;
+  mountains(430, 270, 260, stormy ? "#7a7fa8" : "#9dbbdb", "#f7fbff", 40);
+  for (let i = 0; i < 5; i++) cloud(((i * 310 + S.t * (8 + i * 3)) % 1500) - 120, 115 + (i % 3) * 42, .8 + (i % 2) * .35);
+  mountains(470, 200, 210, stormy ? "#565c86" : "#6d93b8", "#eaf4ff", 130);
+  mountains(505, 120, 170, stormy ? "#33405c" : "#3f6b72", null, 20);
+  c.fillStyle = "#0d2233"; c.fillRect(0, 499, W, H - 499);
+  // valley floor and river
+  const v = c.createLinearGradient(0, 420, 0, 500); v.addColorStop(0, "rgba(20,40,55,0)"); v.addColorStop(1, "#0d2233");
+  c.fillStyle = v; c.fillRect(0, 420, W, 80);
+  c.beginPath(); for (let x = 0; x <= W; x += 20) c.lineTo(x, 484 + Math.sin(x / 70 + S.t) * 3); c.strokeStyle = "#6ec3e8"; c.lineWidth = 5; c.stroke();
+  // aerial cables and cabins
+  line(0, 108, W, 152, "#2a3a55", 2.5); line(0, 124, W, 101, "#2a3a55", 1.5);
+  const a = (S.t * 26) % 1400 - 60, b = 1340 - (S.t * 18) % 1400;
+  gondola(a, 108 + a / W * 44, "#e2574c", wind * .25); gondola(b, 124 - b / W * 23, "#f0a93a", wind * .25);
+}
+
+/* ========== 12. Track, mirrors, marble ========== */
+function tower(x, y){
+  line(x - 12, 490, x - 4, y + 8, "#46566f", 5); line(x + 12, 490, x + 4, y + 8, "#46566f", 5);
+  for (let k = y + 30; k < 480; k += 32) line(x - 9, k, x + 9, k + 16, "#46566f", 2);
+}
+function drawTrack(){
+  const route = buildRoute();
+  // every bridge and deck stays visible, even when a mirror sends the marble elsewhere
+  const all = S.li === 0 ? route : [
+    seg(30, 160, 170, 200), bridge(0, 170, 200, 330, 216), seg(330, 216, 400, 228), seg(490, 232, 690, 248, { type: "spur" }),
+    seg(490, 318, 560, 330), bridge(1, 560, 330, 720, 345), seg(720, 345, 790, 355), seg(870, 357, 1010, 370, { type: "spur" }),
+    seg(860, 285, 930, 292), bridge(2, 930, 292, 1090, 306), seg(1090, 306, 1250, 322, { dest: true })
+  ];
+  for (const s of all) if (s.type === "plat") { tower((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2); }
+  for (const s of all) {
+    if (s.type === "panel" || s.type === "wall") continue;
+    if (s.type === "bridge") {
+      const n = S.nodes[s.node], ok = n.clamped, col = ok ? "#54e68a" : onTarget(n) ? "#ffd166" : "#ff6b6b";
+      const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2;
+      // ghost line shows the required position, cables show the adjustment sheave
+      c.setLineDash([6, 6]); line(s.bx1, s.by1, s.bx2, s.by2, "rgba(255,255,255,.8)", 1.5); c.setLineDash([]);
+      for (const [px, py] of [[s.x1 + 12, s.y1], [s.x2 - 12, s.y2]]) { line(px, py, px, 112 + px / W * 40, "rgba(30,45,70,.55)", 1.5); }
+      circle(mx, my + 25, 10, "#c7d0dc", "#33435c", 3);
+      line(mx, my + 25, mx + Math.cos(n.value * 12.57) * 9, my + 25 + Math.sin(n.value * 12.57) * 9, "#33435c", 2);
+      line(s.x1, s.y1 + 5, s.x2, s.y2 + 5, "#7a4b2b", 10);
+      for (let k = 0; k <= 8; k++) { const x = lerp(s.x1, s.x2, k / 8), y = lerp(s.y1, s.y2, k / 8); line(x, y, x, y + 10, "#4d2f1a", 3); }
+      line(s.x1, s.y1 + 1, s.x2, s.y2 + 1, col, 4);
+      if (S.sel === s.node) box(s.x1 - 5, Math.min(s.y1, s.y2) - 10, s.x2 - s.x1 + 10, Math.abs(s.y2 - s.y1) + 54, 8, null, "#fff34d", 2.5);
+      const ty = Math.min(s.y1, s.y2) - 36;
+      box(mx - 58, ty - 13, 116, 25, 7, "rgba(12,26,46,.88)", col);
+      text(`${n.id}: ${n.label}${ok ? " ✓" : ""}`, mx, ty, 14, "#fff", "center");
+      buttons.push({ x: s.x1, y: ty - 14, w: s.x2 - s.x1, h: my - ty + 55, fn: () => selectNode(s.node) });
+    } else {
+      line(s.x1, s.y1 + 7, s.x2, s.y2 + 7, s.type === "spur" ? "#8c3b3b" : "#56637a", 14);
+      line(s.x1, s.y1 + 1, s.x2, s.y2 + 1, s.type === "spur" ? "#ff9b7a" : "#e8f2ff", 3);
+      if (s.type === "spur") { text("⚠ BROKEN END", s.x2 - 40, s.y2 + 30, 13, "#fff", "center", 800); line(s.x2, s.y2, s.x2 + 12, s.y2 + 22, "#8c3b3b", 3); }
+    }
+  }
+  const d = all.find(s => s.dest), gx = S.L.goalX, gy = yOn(d, gx);
+  box(gx - 26, gy - 60, 72, 60, 10, "rgba(226,87,76,.35)", "#e2574c", 3); line(gx + 10, gy - 60, gx + 10, 140, "#2a3a55", 3);
+  text("GOAL", gx + 10, gy - 72, 15, "#fff", "center", 800);
+  const s0 = all[0]; text("START", s0.x1 + 30, s0.y1 - 36, 15, "#fff", "center", 800);
+  S.mirrors.forEach((m, k) => {
+    const px = k === 0 ? 400 : 790, py = k === 0 ? 228 : 355, o = m.o;
+    c.save(); c.translate(o === 2 ? px + 40 : px, py);
+    // pivot at the track joint; angle turns in exact 45° steps
+    const deg = ((m.angle % 180) + 180) % 180; c.rotate(deg * Math.PI / 180);
+    const len = [[90, 127, 30, 90], [80, 90, 30, 99]][k][o];
+    const g = c.createLinearGradient(0, -6, 0, 10); g.addColorStop(0, "#f2fdff"); g.addColorStop(.5, "#6fd0ee"); g.addColorStop(1, "#d7f7ff");
+    box(o === 2 || deg > 100 ? -len : 0, 0, o === 2 ? len * 2 : len, 9, 3, g, "#1f6f8c");
+    c.restore();
+    circle(px, py, 6, "#ffd166", "#22324a");
+    const lx = k === 0 ? 420 : 812;
+    box(lx - 46, (k === 0 ? 128 : 392), 92, 25, 7, "rgba(12,26,46,.88)", "#6fd0ee");
+    text(`M${m.id} · ${o * 45}°`, lx, (k === 0 ? 141 : 405), 14, "#bff0ff", "center");
+    buttons.push({ x: lx - 46, y: k === 0 ? 128 : 250, w: 92, h: k === 0 ? 130 : 170, fn: () => toggleMirror(k) });
+  });
+}
+function drawMarble(){
+  const m = S.marble; if (m.state === "lost") return;
+  c.save(); c.translate(m.x, m.y);
+  const g = c.createRadialGradient(-4, -4, 1, 0, 0, R); g.addColorStop(0, "#fff"); g.addColorStop(.35, "#ff8fb0"); g.addColorStop(1, "#8e1f4f");
+  circle(0, 0, R, g, "#4a0f2a", 1.5); c.rotate(m.rot); line(-6, 0, 6, 0, "rgba(255,255,255,.85)", 2);
+  c.restore();
+}
+
+/* ========== 13. HUD and control panel ========== */
+function marblePlace(){
+  const m = S.marble;
+  if (m.state === "ready") return "At start";
+  if (m.state === "won") return "Destination!";
+  if (m.state !== "rolling") return "Fallen";
+  const s = buildRoute()[m.i];
+  return s.type === "bridge" ? `Bridge ${S.nodes[s.node].id}` : s.type === "panel" ? "Mirror panel" : s.type === "spur" ? "Unsafe spur" : s.dest ? "Final deck" : "Platform";
+}
+function hud(){
+  box(8, 8, W - 16, 74, 12, "rgba(10,22,40,.9)", "#3f6694");
+  const label = (s, x) => text(s, x, 26, 12, "#8fb5dd", "left", 800);
+  label("LEVEL", 26); text(`${S.li + 1} · ${S.L.name}`, 26, 54, 18);
+  const done = S.nodes.filter(n => n.clamped).length;
+  label("CALIBRATION", 250); box(250, 46, 150, 16, 8, "#1b3354"); if (done) box(250, 46, 150 * done / S.nodes.length, 16, 8, "#54e68a");
+  text(`${done}/${S.nodes.length}`, 412, 54, 16);
+  label("MARBLE", 480); text(marblePlace(), 480, 46, 17); const pct = clamp((S.marble.x - S.L.start.x) / (S.L.goalX - S.L.start.x), 0, 1);
+  box(480, 62, 150, 7, 3, "#1b3354"); box(480, 62, Math.max(6, 150 * pct), 7, 3, "#ff8fb0");
+  label("MICROMETER", 660); text(`${S.nodes[S.sel].id} = ${S.nodes[S.sel].value.toFixed(2)} mm`, 660, 54, 22, "#ffe28a");
+  label("OBJECTIVE", 860);
+  const need = S.nodes.find(n => !n.clamped);
+  const obj = S.marble.state === "rolling" ? "Guide the marble to the GOAL" : need ? `Calibrate and clamp bridge ${need.id}` :
+    S.mirrors.length && (S.mirrors[0].o !== 1 || S.mirrors[1].o !== 3) ? "Set the mirrors for a safe route" : S.L.wind ? "Release during a calm spell" : "Release the marble";
+  text(obj, 860, 54, 17);
+  if (S.L.timeLimit) { label("STORM IN", 1185); text(`${Math.floor(S.timer / 60)}:${String(Math.floor(S.timer % 60)).padStart(2, "0")}`, 1185, 54, 22, S.timer < 30 ? "#ff8b8b" : "#fff"); }
+}
+function windPanel(){
+  if (!S.L.wind) return;
+  const x = 1010, y = 90, wd = 260, w = windAt(S.t);
+  box(x, y, wd, 78, 10, "rgba(10,22,40,.88)", "#3f6694");
+  const arrow = Math.abs(w) < .15 ? "calm" : (w > 0 ? "→ " : "← ") + Math.round(Math.abs(w) * 40) + " km/h";
+  text("CROSSWIND  " + arrow, x + 12, y + 16, 14, Math.abs(w) > .4 ? "#ff9b9b" : "#9dffb9");
+  text("next 9 s (bars in the green band are safe)", x + 12, y + 68, 11, "#8fb5dd");
+  box(x + 10, y + 34, 240, 20, 3, "#14283f"); box(x + 10, y + 40, 240, 8, 0, "rgba(84,230,138,.28)");
+  for (let i = 0; i < 60; i++) {
+    const f = windAt(S.t + i * .15), h = f * 10;
+    c.fillStyle = Math.abs(f) > .4 ? "#ff6b6b" : "#54e68a"; c.fillRect(x + 10 + i * 4, y + 44 - Math.max(h, 0), 3, Math.max(2, Math.abs(h)));
+  }
+}
+const KNOB = { x: 578, y: 614, r: 76 };
+function micrometer(){
+  const n = S.nodes[S.sel], v = n.value, sx = 52, ppm = 36, ey = 580;
+  text(`CABLE-SHEAVE MICROMETER · NODE ${n.id}${n.clamped ? " (clamped)" : ""}`, 30, 516, 14, "#8fb5dd", "left", 800);
+  // frame + sleeve
+  box(24, 550, 26, 60, 6, "#8a97ab", "#dfe8f5");
+  box(sx - 4, ey - 26, 440, 52, 6, "#c9d2df", "#eef3fa");
+  line(sx, ey, sx + 362, ey, "#1c2738", 1.5);
+  for (let h = 0; h <= 20; h++) {
+    const x = sx + h * ppm / 2, whole = h % 2 === 0;
+    line(x, ey, x, whole ? ey - 13 : ey + 11, "#1c2738", 1.5);
+    if (whole) text(String(h / 2), x, ey - 19, 11, "#1c2738", "center", 700);
+  }
+  // thimble: its edge uncovers the sleeve scale
+  const tx = sx + v * ppm + 1;
+  const g = c.createLinearGradient(0, ey - 44, 0, ey + 44); g.addColorStop(0, "#56647c"); g.addColorStop(.5, "#e7eef8"); g.addColorStop(1, "#56647c");
+  box(tx, ey - 44, 84, 88, 6, g, "#1c2738");
+  const div = (v % .5) * 100;
+  c.save(); c.beginPath(); c.rect(tx, ey - 43, 84, 86); c.clip();
+  for (let k = Math.floor(div) - 7; k <= div + 7; k++) {
+    const y = ey - (k - div) * 7, id = ((k % 50) + 50) % 50, big = id % 5 === 0;
+    line(tx, y, tx + (big ? 20 : 11), y, "#10192a", 1.3);
+    if (big) text(String(id), tx + 26, y, 11, "#10192a", "left", 700);
+  }
+  c.restore();
+  line(tx - 16, ey, tx + 1, ey, "#d92f2f", 2);
+  const sleeve = Math.floor(v * 2 + 1e-6) / 2, th = Math.round((v - sleeve) * 100);
+  text(`sleeve ${sleeve.toFixed(2)}  +  thimble ${th} × 0.01  =  ${v.toFixed(2)} mm`, 30, 636, 15, "#fff");
+  [-0.5, -0.1, -0.01, 0.01, 0.1, 0.5].forEach((d, i) =>
+    button(30 + i * 76, 658, 70, 40, (d > 0 ? "+" : "−") + Math.abs(d).toFixed(2), () => adjust(d), { size: 15 }));
+  // rotating knob
+  circle(KNOB.x, KNOB.y, KNOB.r, "#8fa0b8", "#eef3fa", 3);
+  const rot = v / .5 * Math.PI * 2;
+  for (let k = 0; k < 50; k++) {
+    const a = k / 50 * Math.PI * 2 - rot - Math.PI / 2, big = k % 5 === 0;
+    line(KNOB.x + Math.cos(a) * (KNOB.r - (big ? 13 : 7)), KNOB.y + Math.sin(a) * (KNOB.r - (big ? 13 : 7)),
+         KNOB.x + Math.cos(a) * (KNOB.r - 2), KNOB.y + Math.sin(a) * (KNOB.r - 2), "#10192a", big ? 2 : 1);
+    if (k % 10 === 0) text(String(k), KNOB.x + Math.cos(a) * 52, KNOB.y + Math.sin(a) * 52, 11, "#10192a", "center", 800);
+  }
+  circle(KNOB.x, KNOB.y, 34, "#41526f", "#cfe0f5");
+  for (let k = 0; k < 12; k++) { const a = rot + k / 12 * Math.PI * 2; line(KNOB.x + Math.cos(a) * 22, KNOB.y + Math.sin(a) * 22, KNOB.x + Math.cos(a) * 33, KNOB.y + Math.sin(a) * 33, "#cfe0f5", 2); }
+  text("DRAG", KNOB.x, KNOB.y, 12, "#fff", "center", 800);
+  c.fillStyle = "#d92f2f"; c.beginPath(); c.moveTo(KNOB.x, KNOB.y - KNOB.r + 8); c.lineTo(KNOB.x - 8, KNOB.y - KNOB.r - 10); c.lineTo(KNOB.x + 8, KNOB.y - KNOB.r - 10); c.fill();
+  // indicator needle (square-root scale, so small errors stay visible)
+  const cx = 762, cy = 634, e = err(n);
+  const ang = d => -Math.PI / 2 + Math.sign(d) * Math.sqrt(Math.min(Math.abs(d), 2) / 2) * 1.25;
+  box(cx - 100, 522, 200, 176, 12, "#eef3fa", "#8fa0b8");
+  text("ALIGNMENT ERROR", cx, 540, 12, "#31415c", "center", 800);
+  c.beginPath(); c.arc(cx, cy, 70, ang(-2), ang(2)); c.strokeStyle = "#e46767"; c.lineWidth = 12; c.stroke();
+  c.beginPath(); c.arc(cx, cy, 70, ang(-S.L.tol - .005), ang(S.L.tol + .005)); c.strokeStyle = "#2fbf65"; c.stroke();
+  for (const d of [-2, -.5, 0, .5, 2]) text(d > 0 ? "+" + d : String(d), cx + Math.cos(ang(d)) * 88, cy + Math.sin(ang(d)) * 88, 10, "#31415c", "center");
+  const a = ang(e); line(cx, cy, cx + Math.cos(a) * 68, cy + Math.sin(a) * 68, "#10192a", 3); circle(cx, cy, 7, "#10192a");
+  text(`${e > 0 ? "+" : ""}${e.toFixed(2)} mm`, cx, 660, 18, onTarget(n) ? "#178a45" : "#c23a3a", "center", 800);
+  text(n.clamped ? `Accuracy ${accuracy(n)}%` : onTarget(n) ? "ON TARGET: clamp it" : `tolerance ±${S.L.tol.toFixed(2)}`, cx, 682, 12, "#31415c", "center");
+}
+function panel(){
+  c.fillStyle = "#10213a"; c.fillRect(0, 498, W, H - 498); line(0, 499, W, 499, "#5f8fc0", 3);
+  micrometer();
+  S.nodes.forEach((n, k) => button(880 + k * 126, 516, 118, 42, `${k + 1} · Node ${n.id}${n.clamped ? " ✓" : ""}`, () => selectNode(k),
+    { fill: n.clamped ? "#1f7a46" : S.sel === k ? "#4777b3" : "#254a75", stroke: S.sel === k ? "#fff34d" : "#5f8fc0", size: 15 }));
+  button(880, 568, 182, 48, S.nodes[S.sel].clamped ? "UNCLAMP (C)" : "CLAMP (C)", toggleClamp, { fill: "#8a6a17" });
+  const st = S.marble.state;
+  button(1068, 568, 182, 48, st === "ready" ? "RELEASE (Space)" : "Rolling…", release, { fill: st === "ready" ? "#b8385f" : "#4a4a5a" });
+  S.mirrors.forEach((m, k) => button(880 + k * 188, 624, 182, 36, `Switch M${m.id} (${k ? "W" : "Q"}) · ${m.o * 45}°`, () => toggleMirror(k), { fill: "#1d6b80", size: 14 }));
+  if (!S.mirrors.length) text("Arrows: ←/→ 0.01 · ↑/↓ 0.50 · Shift+←/→ 0.10", 884, 642, 13, "#8fb5dd");
+  button(880, 668, 88, 36, "Restart", () => startLevel(S.li, false), { size: 14 });
+  button(974, 668, 88, 36, "Help", () => openHelp("play"), { size: 14 });
+  button(1068, 668, 88, 36, Snd.muted ? "Sound off" : "Sound on", () => Snd.muted = !Snd.muted, { size: 13 });
+  button(1162, 668, 88, 36, "Exit", () => S.screen = "title", { size: 14 });
+}
+function tutorial(){
+  const s = TUT[S.tut]; if (!s) return;
+  const [x, y, w, h] = s.box(), p = 3 + Math.sin(S.t * 6) * 3;
+  box(x - p, y - p, w + p * 2, h + p * 2, 10, null, "#fff34d", 4);
+  box(250, 394, 780, 86, 12, "rgba(10,22,40,.95)", "#fff34d");
+  wrap(s.t, 270, 420, 610, 23, 16, "#fff");
+  if (s.next) button(900, 406, 112, 30, "Next ▸", () => S.tut++, { fill: "#1f7a46" });
+  button(900, 442, 112, 30, "Skip tutorial", () => S.tut = -1, { size: 13 });
+}
+
+/* ========== 14. Menus ========== */
+function openHelp(from){ S.instrBack = from; S.screen = "instructions"; }
+function card(x, y, w, h){ buttons = []; c.fillStyle = "rgba(5,14,28,.55)"; c.fillRect(0, 0, W, H); box(x, y, w, h, 20, "rgba(14,30,52,.97)", "#6fa3d8", 3); }
+function menus(){
+  if (S.screen === "title") {
+    card(390, 90, 500, 540);
+    text("G0884", 640, 135, 20, "#ffd166", "center", 800); text("GONDOLA", 640, 185, 52, "#fff", "center", 900); text("MICROMETER", 640, 240, 52, "#9fe8ff", "center", 900);
+    text("Measure · Calibrate · Roll", 640, 282, 17, "#b8cfe8", "center");
+    button(490, 312, 300, 54, "Start Game", () => startLevel(0), { fill: "#b8385f", size: 22 });
+    button(490, 376, 300, 46, "Level Selection", () => S.screen = "levels");
+    button(490, 432, 300, 46, "Instructions", () => openHelp("title"));
+    button(490, 488, 300, 46, Snd.muted ? "Sound: off" : "Sound: on", () => Snd.muted = !Snd.muted);
+    button(490, 544, 300, 46, "Exit", () => S.screen = "exit");
+  } else if (S.screen === "levels") {
+    card(290, 160, 700, 400); text("Select a level", 640, 205, 32, "#fff", "center", 800);
+    LEVELS.forEach((L, i) => {
+      const x = 320 + i * 330; box(x, 245, 310, 220, 14, "#17304f", "#4f80b5");
+      text(`Level ${i + 1}${S.done[i] ? "  ✓" : ""}`, x + 155, 275, 18, "#ffd166", "center", 800); text(L.name, x + 155, 305, 23, "#fff", "center", 800);
+      wrap(i ? "Mirrors, sequenced nodes, crosswind sway and a storm timer." : "Three bridges and a guided tutorial for micrometer reading.", x + 155, 340, 270, 22, 15, "#b8cfe8", "center");
+      button(x + 55, 405, 200, 44, "Play", () => startLevel(i), { fill: "#b8385f" });
+    });
+    button(540, 490, 200, 44, "Back", () => S.screen = "title");
+  } else if (S.screen === "instructions") {
+    card(230, 70, 820, 590); text("How to play", 640, 112, 30, "#fff", "center", 800);
+    let y = 160;
+    ["Goal: roll the marble from START to the GOAL cabin without falling.",
+     "Reading a micrometer: sleeve mm, plus 0.50 if the half-mm line shows, plus thimble division × 0.01.",
+     "Select a bridge (click it or press 1–3 / Tab). Drag the knob, scroll, use the buttons, or arrows: ←/→ 0.01, Shift 0.10, ↑/↓ 0.50.",
+     "Clamp (C) a bridge once the needle is green. Unclamped bridges stay loose and drop the marble.",
+     "Level 2: clamp A → B → C. Tags such as A + 2.45 mean you calculate the target from another node.",
+     "Level 2: switches Q / W turn mirrors by exactly 45° (0°, 45°, 90°, 135°). The panel angle sets the route.",
+     "Level 2: bridges B and C sway in crosswind. Use the forecast to time your release before the storm arrives.",
+     "Space release / retry · R restart level · M sound · H help · Esc back."].forEach(s => { y = wrap("• " + s, 265, y, 750, 23, 16, "#dcebfb") + 14; });
+    button(540, 598, 200, 44, "Back", () => S.screen = S.instrBack, { fill: "#1f7a46" });
+  } else if (S.screen === "win") {
+    card(360, 170, 560, 380);
+    text(S.li ? "Tramway Master!" : "Level 1 Complete!", 640, 225, 38, "#7dffa0", "center", 900);
+    text("The marble reached the destination cabin.", 640, 272, 17, "#dcebfb", "center");
+    const acc = Math.round(S.nodes.reduce((a, n) => a + accuracy(n), 0) / S.nodes.length);
+    text(`Calibration accuracy ${acc}%   ·   Releases ${S.attempts}`, 640, 312, 19, "#ffe28a", "center");
+    if (!S.li) button(490, 350, 300, 52, "Proceed to Level 2 ▸", () => startLevel(1), { fill: "#b8385f", size: 19 });
+    else button(490, 350, 300, 52, "Play again", () => startLevel(1), { fill: "#b8385f", size: 19 });
+    button(490, 416, 300, 44, "Replay this level", () => startLevel(S.li, false));
+    button(490, 474, 300, 44, "Main menu", () => S.screen = "title");
+  } else if (S.screen === "lose") {
+    card(360, 180, 560, 360);
+    text("Marble lost!", 640, 232, 38, "#ff8b8b", "center", 900);
+    wrap(S.reason, 640, 280, 500, 24, 17, "#dcebfb", "center");
+    button(490, 355, 300, 50, "Retry, keep calibration (Space)", retry, { fill: "#b8385f", size: 16 });
+    button(490, 417, 300, 44, "Restart level (R)", () => startLevel(S.li, false));
+    button(490, 473, 300, 44, "Main menu", () => S.screen = "title");
+  } else if (S.screen === "exit") {
+    card(390, 230, 500, 260); text("Thanks for playing!", 640, 295, 34, "#fff", "center", 800);
+    text("You can now close this tab.", 640, 345, 17, "#b8cfe8", "center");
+    button(490, 390, 300, 50, "Back to title", () => S.screen = "title", { fill: "#1f7a46" });
+  }
+}
+
+/* ========== 15. Render loop ========== */
+function render(){
+  buttons = [];
+  c.save();
+  if (S.shake > 0) c.translate((Math.random() - .5) * 8, (Math.random() - .5) * 8);
+  scenery();
+  const inGame = ["play", "win", "lose"].includes(S.screen);
+  if (inGame) { drawTrack(); drawMarble(); }
+  for (const p of S.particles) { c.globalAlpha = clamp(p.life, 0, 1); c.fillStyle = p.color; c.fillRect(p.x - 3, p.y - 3, 6, 6); }
+  c.globalAlpha = 1;
+  if (inGame) {
+    panel(); hud(); windPanel();
+    if (S.msgT > 0 && !TUT[S.tut]) {
+      c.font = "600 17px system-ui, sans-serif"; const w = c.measureText(S.msg).width + 40;
+      box(640 - w / 2, 452, w, 34, 17, "rgba(10,22,40,.9)", S.msgColor); text(S.msg, 640, 470, 17, S.msgColor, "center");
+    }
+    tutorial();
+  }
+  if (S.flash > 0) { c.globalAlpha = S.flash; c.strokeStyle = S.flashColor; c.lineWidth = 18; c.strokeRect(0, 0, W, H); c.globalAlpha = 1; }
+  c.restore();
+  menus();
+}
+let prev = performance.now(), acc = 0;
+function frame(now){
+  acc += Math.min(.1, (now - prev) / 1000); prev = now;
+  while (acc >= 1 / 120) { update(1 / 120); acc -= 1 / 120; }
+  render(); requestAnimationFrame(frame);
+}
+
+/* ========== 16. Input ========== */
+function pos(e){ const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+const knobAngle = p => Math.atan2(p.y - KNOB.y, p.x - KNOB.x);
+cv.addEventListener("pointerdown", e => {
+  Snd.init(); cv.focus(); mouse = pos(e);
+  if (S.screen === "play" && Math.hypot(mouse.x - KNOB.x, mouse.y - KNOB.y) <= KNOB.r + 8) {
+    S.drag = { a: knobAngle(mouse), v: S.nodes[S.sel].value }; cv.setPointerCapture(e.pointerId); return;
+  }
+  for (let i = buttons.length - 1; i >= 0; i--) {
+    const b = buttons[i];
+    if (mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h) { b.fn(); buttons = []; render(); return; }
+  }
+});
+cv.addEventListener("pointermove", e => {
+  mouse = pos(e);
+  if (S.drag) {
+    let d = knobAngle(mouse) - S.drag.a; d = Math.atan2(Math.sin(d), Math.cos(d));
+    S.drag.a += d; S.drag.v = clamp(S.drag.v + d / (Math.PI * 2) * .5, 0, 10); setValue(S.drag.v);
+  }
+});
+addEventListener("pointerup", () => S.drag = null);
+addEventListener("pointercancel", () => S.drag = null);
+cv.addEventListener("wheel", e => { if (S.screen !== "play") return; e.preventDefault(); adjust((e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? .1 : .01)); }, { passive: false });
+addEventListener("keydown", e => {
+  Snd.init();
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === "m") return void (Snd.muted = !Snd.muted);
+  if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(k)) e.preventDefault();
+  if (S.screen === "instructions") { if (k === "Escape" || k === "h" || k === "Enter") S.screen = S.instrBack; return; }
+  if (S.screen === "title") { if (k === "Enter" || k === " ") startLevel(0); return; }
+  if (S.screen === "levels" || S.screen === "exit") { if (k === "Escape") S.screen = "title"; if (S.screen === "levels" && (k === "1" || k === "2")) startLevel(+k - 1); return; }
+  if (k === "r") return startLevel(S.li, false);
+  if (k === "Escape") return void (S.screen = "title");
+  if (S.screen === "lose") { if (k === " " || k === "Enter") retry(); return; }
+  if (S.screen === "win") { if (k === "Enter") startLevel(1); return; }
+  if (k === "ArrowRight") adjust(e.shiftKey ? .1 : .01);
+  else if (k === "ArrowLeft") adjust(e.shiftKey ? -.1 : -.01);
+  else if (k === "ArrowUp") adjust(.5);
+  else if (k === "ArrowDown") adjust(-.5);
+  else if (k === "1" || k === "2" || k === "3") selectNode(+k - 1);
+  else if (k === "Tab") selectNode((S.sel + 1) % S.nodes.length);
+  else if (k === "c" || k === "Enter") { if (!e.repeat) toggleClamp(); }
+  else if (k === "q") { if (!e.repeat) toggleMirror(0); }
+  else if (k === "w") { if (!e.repeat) toggleMirror(1); }
+  else if (k === " ") release();
+  else if (k === "h") openHelp("play");
+});
+
+startLevel(0, false); S.screen = "title";
+window.claude?.hot?.snapshot?.(() => ({ done: S.done }));
+const boot = d => { if (d && d.done) S.done = d.done; };
+if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data);
+requestAnimationFrame(frame);
+</script>
 </body>
 </html>
