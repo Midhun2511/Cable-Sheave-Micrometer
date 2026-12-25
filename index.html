@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>G0884: Gondola Micrometer</title>
-<meta name="claude:search" content="A two-level 2D physics puzzle game drawn on canvas. The player reads and turns a micrometer dial to align bridges on a mountain tramway, rotates mirror panels, times crosswinds and rolls a marble to a gondola cabin.">
+<meta name="claude:search" content="A five-level 2D physics puzzle game drawn on canvas, rising from beginner to expert. The player reads and turns a micrometer dial to align bridges on a mountain tramway, rotates mirror panels, times crosswinds and rolls a marble to a gondola cabin.">
 <style>
   html,body{margin:0;height:100%;background:#0b1626;overflow:hidden}
   body{display:flex;align-items:center;justify-content:center}
@@ -71,32 +71,71 @@ const Snd = {
 
 /* ========== 3. Level data ========== */
 const seg = (x1, y1, x2, y2, o = {}) => Object.assign({ x1, y1, x2, y2, type: "plat" }, o);
+/* Track pieces, left to right: P = fixed deck, B = adjustable bridge, M = rotating mirror panel.
+   Mirror kinds: "down" is safe at 45°, "up" at 135°, "flat" at 0°. The last deck holds the goal. */
+const P = (x1, y1, x2, y2) => ["P", x1, y1, x2, y2];
+const B = (k, x1, y1, x2, y2) => ["B", k, x1, y1, x2, y2];
+const M = (k, kind, x, y) => ["M", k, kind, x, y];
+const node = (id, target, start, label = "SET " + target.toFixed(2)) => ({ id, target, start, label });
 const LEVELS = [
   {
-    name: "Calm Pass", tol: 0.03, wind: false, sequence: false, timeLimit: 0, goalX: 1130,
-    start: { x: 62 }, endY: 337,
-    nodes: [
-      { id: "A", target: 2.00, start: 0.80, label: "SET 2.00", tip: "whole millimetres" },
-      { id: "B", target: 3.50, start: 4.20, label: "SET 3.50", tip: "a half-millimetre line" },
-      { id: "C", target: 5.27, start: 5.00, label: "SET 5.27", tip: "thimble hundredths" }
-    ],
-    mirrors: []
+    name: "Calm Pass", skill: "Beginner", tol: 0.03, sway: 0, sequence: false, timeLimit: 0, goalX: 1130,
+    about: "Three bridges and a guided tutorial on reading the micrometer.",
+    hint: "Calibrate every bridge, clamp it, then release the marble.",
+    nodes: [node("A", 2.00, 0.80), node("B", 3.50, 4.20), node("C", 5.27, 5.00)],
+    track: [P(40,190,200,232), B(0,200,232,360,246), P(360,246,480,266), B(1,480,266,650,281),
+            P(650,281,770,301), B(2,770,301,940,317), P(940,317,1240,337)]
   },
   {
-    name: "Crosswind Gorge", tol: 0.02, wind: true, sequence: true, timeLimit: 240, goalX: 1185,
-    start: { x: 48 }, endY: 322,
-    nodes: [
-      { id: "A", target: 4.73, start: 3.10, label: "SET 4.73" },
-      { id: "B", target: 7.18, start: 6.00, label: "A + 2.45" },
-      { id: "C", target: 6.45, start: 8.00, label: "B − 0.73" }
-    ],
-    mirrors: [{ id: 1, x: 445, y: 250, start: 2 }, { id: 2, x: 828, y: 334, start: 0 }]
+    name: "Switchback Ridge", skill: "Easy", tol: 0.03, sway: 0, sequence: false, timeLimit: 0, goalX: 1150,
+    about: "Finer readings and your first rotating mirror panel.",
+    hint: "Calibrate all three bridges, then turn mirror M1 to send the marble down.",
+    nodes: [node("A", 4.35, 2.60), node("B", 6.82, 8.10), node("C", 3.09, 4.75)],
+    track: [P(40,170,180,212), B(0,180,212,340,226), P(340,226,400,236), M(0,"down",400,236), P(490,326,560,338),
+            B(1,560,338,730,354), P(730,354,800,362), B(2,800,362,970,378), P(970,378,1240,398)]
+  },
+  {
+    name: "Relay Summit", skill: "Medium", tol: 0.02, sway: 0, sequence: true, timeLimit: 300, goalX: 1180,
+    about: "Clamp in order, calculate targets, set two mirrors. 5 minute timer.",
+    hint: "Clamp A → B → C. Work out B and C from the node before.",
+    nodes: [node("A", 3.85, 6.20), node("B", 5.60, 3.00, "A + 1.75"), node("C", 2.80, 7.40, "B ÷ 2")],
+    track: [P(40,160,180,202), B(0,180,202,340,217), P(340,217,400,224), M(0,"flat",400,224), P(490,233,540,242),
+            B(1,540,242,700,258), P(700,258,760,268), M(1,"down",760,268), P(850,358,910,368),
+            B(2,910,368,1070,382), P(1070,382,1250,398)]
+  },
+  {
+    name: "Crosswind Gorge", skill: "Hard", tol: 0.02, sway: 30, sequence: true, timeLimit: 240, goalX: 1185,
+    about: "Swaying bridges. Time your release with the wind forecast.",
+    hint: "Clamp A → B → C, set both mirrors, and release in a calm spell.",
+    nodes: [node("A", 4.73, 3.10), node("B", 7.18, 6.00, "A + 2.45"), node("C", 6.45, 8.00, "B − 0.73")],
+    track: [P(30,160,170,200), B(0,170,200,330,216), P(330,216,400,228), M(0,"down",400,228), P(490,318,560,330),
+            B(1,560,330,720,345), P(720,345,790,355), M(1,"up",790,355), P(860,285,930,292),
+            B(2,930,292,1090,306), P(1090,306,1250,322)]
+  },
+  {
+    name: "Storm Peak", skill: "Expert", tol: 0.01, sway: 36, sequence: true, timeLimit: 200, goalX: 1190,
+    about: "Four bridges, three mirrors, exact readings and stronger gusts.",
+    hint: "Four chained calculations, three mirrors, ±0.01 mm. Beat the storm.",
+    nodes: [node("A", 6.37, 4.00), node("B", 4.58, 7.00, "2A − 8.16"), node("C", 5.91, 2.50, "A−B+4.12"), node("D", 3.42, 8.80, "C−B+2.09")],
+    track: [P(30,165,130,200), B(0,130,200,260,216), P(260,216,300,224), M(0,"down",300,224), P(390,314,420,320),
+            B(1,420,320,550,337), P(550,337,590,345), M(1,"up",590,345), P(660,275,690,280),
+            B(2,690,280,820,296), P(820,296,850,302), M(2,"flat",850,302), P(930,310,950,313),
+            B(3,950,313,1100,330), P(1100,330,1250,346)]
   }
 ];
+const KINDS = {
+  down: { safe: 1, len: [90, 127, 30, 90], w: 90, h: 90, text: ["straight onto a broken spur", "chute down to the next deck", "wall", "ramp into open air"] },
+  up:   { safe: 3, len: [80, 90, 30, 99],  w: 70, h: -70, text: ["straight onto a broken spur", "drop into the gorge", "wall", "ramp up to the next deck"] },
+  flat: { safe: 0, len: [80, 90, 30, 90],  w: 80, h: null, text: ["flat link to the next deck", "drop into the gorge", "wall", "ramp into open air"] }
+};
+/* Start mirrors in a wrong orientation so the player has to turn them. */
+for (const L of LEVELS) {
+  L.mirrors = L.track.filter(p => p[0] === "M").map(([, k, kind, x, y]) => ({ id: k + 1, kind, x, y, start: kind === "flat" ? 2 : kind === "down" ? 2 : 0 }));
+}
 
 /* Wind repeats every 12 s: long calm, gust right, short lull, gust left. */
 function windAt(t){
-  if (!S.L.wind) return 0;
+  if (!S.L.sway) return 0;
   const p = ((t % 12) + 12) % 12;
   if (p < 6) return 0.12 * Math.sin(p / 6 * Math.PI * 2);
   if (p < 8.6) return Math.sin((p - 6) / 2.6 * Math.PI);
@@ -107,7 +146,7 @@ function windAt(t){
 /* ========== 4. Game state ========== */
 const S = {
   screen: "title", li: 0, L: LEVELS[0], nodes: [], mirrors: [], sel: 0, marble: null, t: 0, timer: 0,
-  msg: "", msgColor: "#fff", msgT: 0, tut: -1, particles: [], done: [false, false], reason: "",
+  msg: "", msgColor: "#fff", msgT: 0, tut: -1, particles: [], done: LEVELS.map(() => false), reason: "",
   endDelay: 0, attempts: 0, shake: 0, instrBack: "title", flash: 0, flashColor: "#f00"
 };
 function say(text, color = "#fff", secs = 3){ S.msg = text; S.msgColor = color; S.msgT = secs; }
@@ -119,11 +158,10 @@ function startLevel(i, tutorial = i === 0){
   S.sel = 0; S.t = 0; S.timer = S.L.timeLimit; S.particles = []; S.attempts = 0; S.drag = null;
   S.tut = tutorial && i === 0 ? 0 : -1;
   resetMarble(); S.screen = "play";
-  say(i === 0 ? "Calibrate every bridge, clamp it, then release the marble."
-              : "Clamp nodes A → B → C, set both mirrors, and release in a calm spell.", "#ffe28a", 6);
+  say(S.L.hint, "#ffe28a", 6);
 }
 function resetMarble(){
-  const s = buildRoute()[0], x = S.L.start.x;
+  const s = buildRoute()[0], x = s.x1 + 22;
   S.marble = { x, y: yOn(s, x) - R, v: 0, vx: 0, vy: 0, i: 0, state: "ready", rot: 0, stall: 0 };
   S.endDelay = 0;
 }
@@ -137,29 +175,32 @@ function bridgeOffset(n){
   const e = err(n); return clamp(e * 22, -30, 30) + Math.sign(e) * 8;
 }
 function bridge(k, x1, y1, x2, y2){
-  const off = bridgeOffset(S.nodes[k]), dx = (S.L.wind && k > 0) ? windAt(S.t) * 30 : 0;
+  const off = bridgeOffset(S.nodes[k]), dx = k > 0 ? windAt(S.t) * S.L.sway : 0;
   return seg(x1 + dx, y1 + off, x2 + dx, y2 + off, { type: "bridge", node: k, bx1: x1, by1: y1, bx2: x2, by2: y2 });
 }
-/* The route is an ordered list of track pieces from left to right. */
-function buildRoute(){
-  if (S.li === 0) return [
-    seg(40, 190, 200, 232), bridge(0, 200, 232, 360, 246), seg(360, 246, 480, 266),
-    bridge(1, 480, 266, 650, 281), seg(650, 281, 770, 301), bridge(2, 770, 301, 940, 317),
-    seg(940, 317, 1240, 337, { dest: true })
-  ];
-  const r = [seg(30, 160, 170, 200), bridge(0, 170, 200, 330, 216), seg(330, 216, 400, 228)];
-  const p1 = S.mirrors[0].o;
-  if (p1 === 0) { r.push(seg(400, 228, 490, 232, { type: "panel" }), seg(490, 232, 690, 248, { type: "spur" })); return r; }
-  if (p1 === 2) { r.push({ type: "wall", x1: 434, x2: 456, y1: 228, y2: 228 }); return r; }
-  if (p1 === 3) { r.push(seg(400, 228, 464, 164, { type: "panel" })); return r; }
-  r.push(seg(400, 228, 490, 318, { type: "panel" }), seg(490, 318, 560, 330), bridge(1, 560, 330, 720, 345), seg(720, 345, 790, 355));
-  const p2 = S.mirrors[1].o;
-  if (p2 === 0) { r.push(seg(790, 355, 870, 357, { type: "panel" }), seg(870, 357, 1010, 370, { type: "spur" })); return r; }
-  if (p2 === 2) { r.push({ type: "wall", x1: 818, x2: 840, y1: 355, y2: 355 }); return r; }
-  if (p2 === 1) { r.push(seg(790, 355, 854, 419, { type: "panel" })); return r; }
-  r.push(seg(790, 355, 860, 285, { type: "panel" }), seg(860, 285, 930, 292), bridge(2, 930, 292, 1090, 306), seg(1090, 306, 1250, 322, { dest: true }));
+/* The route is an ordered list of track pieces from left to right.
+   With showAll every mirror is treated as correct, so the whole track can be drawn. */
+function buildRoute(showAll = false){
+  const r = [], last = S.L.track[S.L.track.length - 1];
+  for (const p of S.L.track) {
+    if (p[0] === "P") r.push(seg(p[1], p[2], p[3], p[4], p === last ? { dest: true } : {}));
+    else if (p[0] === "B") r.push(bridge(p[1], p[2], p[3], p[4], p[5]));
+    else {
+      const [, k, kind, x, y] = p, K = KINDS[kind], o = showAll ? K.safe : S.mirrors[k].o;
+      if (o === K.safe) {
+        if (kind === "flat") { const n = S.L.track[S.L.track.indexOf(p) + 1]; r.push(seg(x, y, n[1], n[2], { type: "panel" })); }
+        else r.push(seg(x, y, x + K.w, y + K.h, { type: "panel" }));
+        continue;
+      }
+      if (o === 0) r.push(seg(x, y, x + 80, y + 3, { type: "panel" }), spurOf(kind, x, y));
+      else if (o === 2) r.push({ type: "wall", x1: x + 28, x2: x + 50, y1: y, y2: y });
+      else r.push(seg(x, y, x + 64, y + (o === 1 ? 64 : -64), { type: "panel" }));
+      return r;
+    }
+  }
   return r;
 }
+const spurOf = (kind, x, y) => kind === "down" ? seg(x + 80, y + 3, x + 270, y + 19, { type: "spur" }) : seg(x + 80, y + 3, x + 210, y + 16, { type: "spur" });
 const yOn = (s, x) => lerp(s.y1, s.y2, (x - s.x1) / (s.x2 - s.x1));
 
 /* ========== 6. Player actions ========== */
@@ -185,7 +226,7 @@ function toggleClamp(){
   }
   if (S.L.sequence && S.nodes.slice(0, S.sel).some(m => !m.clamped)) {
     Snd.error(); flash("#ff5c5c");
-    return say("Wrong sequence: clamp A first, then B, then C.", "#ff8b8b");
+    return say(`Wrong sequence: clamp in order ${S.nodes.map(m => m.id).join(" → ")}.`, "#ff8b8b");
   }
   if (!onTarget(n)) {
     Snd.error(); flash("#ff5c5c"); S.shake = .25; const e = err(n);
@@ -202,14 +243,11 @@ function toggleClamp(){
 const accuracy = n => Math.max(0, Math.round(100 - Math.abs(err(n)) * 100));
 function toggleMirror(k){
   const m = S.mirrors[k]; if (!m) return;
-  if (rolling() && S.marble.x > (k === 0 ? 385 : 775)) return say("Too late: the marble is already there.", "#ffd166", 2);
+  if (rolling() && S.marble.x > m.x - 15) return say("Too late: the marble is already there.", "#ffd166", 2);
   m.o = (m.o + 1) % 4; m.turn = (m.turn || 0) + 1; Snd.toggle();
   say(`Mirror ${m.id} → ${m.o * 45}°: ${mirrorText(k)}`, "#9fe8ff");
 }
-function mirrorText(k){
-  return (k === 0 ? ["straight to the upper spur", "chute down to the lower deck", "wall", "ramp into open air"]
-                  : ["straight to the lower spur", "drop into the gorge", "wall", "ramp up to the upper deck"])[S.mirrors[k].o];
-}
+const mirrorText = k => KINDS[S.mirrors[k].kind].text[S.mirrors[k].o];
 function release(){
   if (S.marble.state !== "ready") return;
   S.marble.state = "rolling"; S.marble.v = 30; S.attempts++; Snd.release(); tutEvent("release");
@@ -243,7 +281,7 @@ function physics(dt){
   if (m.x < s.x1 - PX_GAP && m.i > 0) return drop("Not enough speed to climb the ramp. A headwind slowed the marble.", m.v * cos, 0);
   m.y = yOn(s, m.x) - R;
   if (s.type === "spur" && m.x > s.x2 - 40) return drop("Unsafe route: that spur has a broken cable end.", m.v * cos, m.v * sin);
-  if (S.L.wind && s.node !== undefined && (m.x < s.x1 - PX_GAP)) return drop("The bridge swayed out from under the marble.", m.v * cos, 0);
+  if (S.L.sway && s.node !== undefined && (m.x < s.x1 - PX_GAP)) return drop("The bridge swayed out from under the marble.", m.v * cos, 0);
   if (s.dest && m.x >= S.L.goalX) return win();
   if (m.x >= s.x2) {
     const n = route[m.i + 1];
@@ -360,12 +398,12 @@ function gondola(x, y, color, sway){
   c.restore();
 }
 function scenery(){
-  const stormy = S.screen === "play" || S.screen === "win" || S.screen === "lose" ? S.L.wind : false;
+  const stormy = S.screen === "play" || S.screen === "win" || S.screen === "lose" ? S.L.sway > 0 : false;
   const g = c.createLinearGradient(0, 0, 0, 500);
   g.addColorStop(0, stormy ? "#3b4b78" : "#5fb0ee"); g.addColorStop(1, stormy ? "#c9b8c9" : "#e4f5ff");
   c.fillStyle = g; c.fillRect(0, 0, W, H);
   if (!stormy) circle(1120, 140, 34, "#fff3b0");
-  const wind = S.L.wind && S.screen === "play" ? windAt(S.t) : 0;
+  const wind = S.L.sway && S.screen === "play" ? windAt(S.t) : 0;
   mountains(430, 270, 260, stormy ? "#7a7fa8" : "#9dbbdb", "#f7fbff", 40);
   for (let i = 0; i < 5; i++) cloud(((i * 310 + S.t * (8 + i * 3)) % 1500) - 120, 115 + (i % 3) * 42, .8 + (i % 2) * .35);
   mountains(470, 200, 210, stormy ? "#565c86" : "#6d93b8", "#eaf4ff", 130);
@@ -387,13 +425,9 @@ function tower(x, y){
   for (let k = y + 30; k < 480; k += 32) line(x - 9, k, x + 9, k + 16, "#46566f", 2);
 }
 function drawTrack(){
-  const route = buildRoute();
   // every bridge and deck stays visible, even when a mirror sends the marble elsewhere
-  const all = S.li === 0 ? route : [
-    seg(30, 160, 170, 200), bridge(0, 170, 200, 330, 216), seg(330, 216, 400, 228), seg(490, 232, 690, 248, { type: "spur" }),
-    seg(490, 318, 560, 330), bridge(1, 560, 330, 720, 345), seg(720, 345, 790, 355), seg(870, 357, 1010, 370, { type: "spur" }),
-    seg(860, 285, 930, 292), bridge(2, 930, 292, 1090, 306), seg(1090, 306, 1250, 322, { dest: true })
-  ];
+  const all = buildRoute(true).filter(s => s.type !== "panel");
+  S.mirrors.forEach(m => { if (m.kind !== "flat") all.push(spurOf(m.kind, m.x, m.y)); });
   for (const s of all) if (s.type === "plat") { tower((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2); }
   for (const s of all) {
     if (s.type === "panel" || s.type === "wall") continue;
@@ -416,7 +450,7 @@ function drawTrack(){
     } else {
       line(s.x1, s.y1 + 7, s.x2, s.y2 + 7, s.type === "spur" ? "#8c3b3b" : "#56637a", 14);
       line(s.x1, s.y1 + 1, s.x2, s.y2 + 1, s.type === "spur" ? "#ff9b7a" : "#e8f2ff", 3);
-      if (s.type === "spur") { text("⚠ BROKEN END", s.x2 - 40, s.y2 + 30, 13, "#fff", "center", 800); line(s.x2, s.y2, s.x2 + 12, s.y2 + 22, "#8c3b3b", 3); }
+      if (s.type === "spur") { const wy = s.y2 - s.y1 > 14 ? s.y2 - 20 : s.y2 + 30; box(s.x2 - 96, wy - 11, 112, 22, 6, "rgba(90,25,25,.92)"); text("⚠ BROKEN END", s.x2 - 40, wy, 13, "#fff", "center", 800); line(s.x2, s.y2, s.x2 + 12, s.y2 + 22, "#8c3b3b", 3); }
     }
   }
   const d = all.find(s => s.dest), gx = S.L.goalX, gy = yOn(d, gx);
@@ -424,19 +458,20 @@ function drawTrack(){
   text("GOAL", gx + 10, gy - 72, 15, "#fff", "center", 800);
   const s0 = all[0]; text("START", s0.x1 + 30, s0.y1 - 36, 15, "#fff", "center", 800);
   S.mirrors.forEach((m, k) => {
-    const px = k === 0 ? 400 : 790, py = k === 0 ? 228 : 355, o = m.o;
+    const px = m.x, py = m.y, o = m.o, K = KINDS[m.kind];
     c.save(); c.translate(o === 2 ? px + 40 : px, py);
     // pivot at the track joint; angle turns in exact 45° steps
     const deg = ((m.angle % 180) + 180) % 180; c.rotate(deg * Math.PI / 180);
-    const len = [[90, 127, 30, 90], [80, 90, 30, 99]][k][o];
+    const len = K.len[o];
     const g = c.createLinearGradient(0, -6, 0, 10); g.addColorStop(0, "#f2fdff"); g.addColorStop(.5, "#6fd0ee"); g.addColorStop(1, "#d7f7ff");
     box(o === 2 || deg > 100 ? -len : 0, 0, o === 2 ? len * 2 : len, 9, 3, g, "#1f6f8c");
     c.restore();
     circle(px, py, 6, "#ffd166", "#22324a");
-    const lx = k === 0 ? 420 : 812;
-    box(lx - 46, (k === 0 ? 128 : 392), 92, 25, 7, "rgba(12,26,46,.88)", "#6fd0ee");
-    text(`M${m.id} · ${o * 45}°`, lx, (k === 0 ? 141 : 405), 14, "#bff0ff", "center");
-    buttons.push({ x: lx - 46, y: k === 0 ? 128 : 250, w: 92, h: k === 0 ? 130 : 170, fn: () => toggleMirror(k) });
+    const lx = px + (m.kind === "flat" ? 40 : 22), ly = m.kind === "down" ? py - 100 : m.kind === "up" ? py + 37 : py - 62;
+    box(lx - 42, ly, 84, 25, 7, "rgba(12,26,46,.88)", "#6fd0ee");
+    text(`M${m.id} · ${o * 45}°`, lx, ly + 13, 14, "#bff0ff", "center");
+    buttons.push({ x: lx - 42, y: ly, w: 84, h: 25, fn: () => toggleMirror(k) });
+    buttons.push({ x: px - 10, y: py - 45, w: 80, h: 90, fn: () => toggleMirror(k) });
   });
 }
 function drawMarble(){
@@ -463,27 +498,27 @@ function hud(){
   const done = S.nodes.filter(n => n.clamped).length;
   label("CALIBRATION", 250); box(250, 46, 150, 16, 8, "#1b3354"); if (done) box(250, 46, 150 * done / S.nodes.length, 16, 8, "#54e68a");
   text(`${done}/${S.nodes.length}`, 412, 54, 16);
-  label("MARBLE", 480); text(marblePlace(), 480, 46, 17); const pct = clamp((S.marble.x - S.L.start.x) / (S.L.goalX - S.L.start.x), 0, 1);
+  label("MARBLE", 480); text(marblePlace(), 480, 46, 17); const pct = clamp((S.marble.x - S.L.track[0][1] - 22) / (S.L.goalX - S.L.track[0][1] - 22), 0, 1);
   box(480, 62, 150, 7, 3, "#1b3354"); box(480, 62, Math.max(6, 150 * pct), 7, 3, "#ff8fb0");
   label("MICROMETER", 660); text(`${S.nodes[S.sel].id} = ${S.nodes[S.sel].value.toFixed(2)} mm`, 660, 54, 22, "#ffe28a");
   label("OBJECTIVE", 860);
   const need = S.nodes.find(n => !n.clamped);
   const obj = S.marble.state === "rolling" ? "Guide the marble to the GOAL" : need ? `Calibrate and clamp bridge ${need.id}` :
-    S.mirrors.length && (S.mirrors[0].o !== 1 || S.mirrors[1].o !== 3) ? "Set the mirrors for a safe route" : S.L.wind ? "Release during a calm spell" : "Release the marble";
+    S.mirrors.some(m => m.o !== KINDS[m.kind].safe) ? "Set the mirrors for a safe route" : S.L.sway ? "Release during a calm spell" : "Release the marble";
   text(obj, 860, 54, 17);
   if (S.L.timeLimit) { label("STORM IN", 1185); text(`${Math.floor(S.timer / 60)}:${String(Math.floor(S.timer % 60)).padStart(2, "0")}`, 1185, 54, 22, S.timer < 30 ? "#ff8b8b" : "#fff"); }
 }
 function windPanel(){
-  if (!S.L.wind) return;
-  const x = 1010, y = 90, wd = 260, w = windAt(S.t);
+  if (!S.L.sway) return;
+  const x = 1010, y = 86, wd = 260, w = windAt(S.t), safe = PX_GAP / S.L.sway;
   box(x, y, wd, 78, 10, "rgba(10,22,40,.88)", "#3f6694");
   const arrow = Math.abs(w) < .15 ? "calm" : (w > 0 ? "→ " : "← ") + Math.round(Math.abs(w) * 40) + " km/h";
-  text("CROSSWIND  " + arrow, x + 12, y + 16, 14, Math.abs(w) > .4 ? "#ff9b9b" : "#9dffb9");
+  text("CROSSWIND  " + arrow, x + 12, y + 16, 14, Math.abs(w) > safe ? "#ff9b9b" : "#9dffb9");
   text("next 9 s (bars in the green band are safe)", x + 12, y + 68, 11, "#8fb5dd");
   box(x + 10, y + 34, 240, 20, 3, "#14283f"); box(x + 10, y + 40, 240, 8, 0, "rgba(84,230,138,.28)");
   for (let i = 0; i < 60; i++) {
     const f = windAt(S.t + i * .15), h = f * 10;
-    c.fillStyle = Math.abs(f) > .4 ? "#ff6b6b" : "#54e68a"; c.fillRect(x + 10 + i * 4, y + 44 - Math.max(h, 0), 3, Math.max(2, Math.abs(h)));
+    c.fillStyle = Math.abs(f) > safe ? "#ff6b6b" : "#54e68a"; c.fillRect(x + 10 + i * 4, y + 44 - Math.max(h, 0), 3, Math.max(2, Math.abs(h)));
   }
 }
 const KNOB = { x: 578, y: 614, r: 76 };
@@ -544,12 +579,14 @@ function micrometer(){
 function panel(){
   c.fillStyle = "#10213a"; c.fillRect(0, 498, W, H - 498); line(0, 499, W, 499, "#5f8fc0", 3);
   micrometer();
-  S.nodes.forEach((n, k) => button(880 + k * 126, 516, 118, 42, `${k + 1} · Node ${n.id}${n.clamped ? " ✓" : ""}`, () => selectNode(k),
+  const nw = 378 / S.nodes.length;
+  S.nodes.forEach((n, k) => button(880 + k * nw, 516, nw - 8, 42, `${k + 1} · ${S.nodes.length > 3 ? "" : "Node "}${n.id}${n.clamped ? " ✓" : ""}`, () => selectNode(k),
     { fill: n.clamped ? "#1f7a46" : S.sel === k ? "#4777b3" : "#254a75", stroke: S.sel === k ? "#fff34d" : "#5f8fc0", size: 15 }));
   button(880, 568, 182, 48, S.nodes[S.sel].clamped ? "UNCLAMP (C)" : "CLAMP (C)", toggleClamp, { fill: "#8a6a17" });
   const st = S.marble.state;
   button(1068, 568, 182, 48, st === "ready" ? "RELEASE (Space)" : "Rolling…", release, { fill: st === "ready" ? "#b8385f" : "#4a4a5a" });
-  S.mirrors.forEach((m, k) => button(880 + k * 188, 624, 182, 36, `Switch M${m.id} (${k ? "W" : "Q"}) · ${m.o * 45}°`, () => toggleMirror(k), { fill: "#1d6b80", size: 14 }));
+  const mw = 376 / Math.max(1, S.mirrors.length);
+  S.mirrors.forEach((m, k) => button(880 + k * mw, 624, mw - 6, 36, `M${m.id} (${"QWE"[k]}) · ${m.o * 45}°`, () => toggleMirror(k), { fill: "#1d6b80", size: 14 }));
   if (!S.mirrors.length) text("Arrows: ←/→ 0.01 · ↑/↓ 0.50 · Shift+←/→ 0.10", 884, 642, 13, "#8fb5dd");
   button(880, 668, 88, 36, "Restart", () => startLevel(S.li, false), { size: 14 });
   button(974, 668, 88, 36, "Help", () => openHelp("play"), { size: 14 });
@@ -580,34 +617,36 @@ function menus(){
     button(490, 488, 300, 46, Snd.muted ? "Sound: off" : "Sound: on", () => Snd.muted = !Snd.muted);
     button(490, 544, 300, 46, "Exit", () => S.screen = "exit");
   } else if (S.screen === "levels") {
-    card(290, 160, 700, 400); text("Select a level", 640, 205, 32, "#fff", "center", 800);
+    card(30, 140, 1220, 440); text("Select a level", 640, 188, 32, "#fff", "center", 800);
     LEVELS.forEach((L, i) => {
-      const x = 320 + i * 330; box(x, 245, 310, 220, 14, "#17304f", "#4f80b5");
-      text(`Level ${i + 1}${S.done[i] ? "  ✓" : ""}`, x + 155, 275, 18, "#ffd166", "center", 800); text(L.name, x + 155, 305, 23, "#fff", "center", 800);
-      wrap(i ? "Mirrors, sequenced nodes, crosswind sway and a storm timer." : "Three bridges and a guided tutorial for micrometer reading.", x + 155, 340, 270, 22, 15, "#b8cfe8", "center");
-      button(x + 55, 405, 200, 44, "Play", () => startLevel(i), { fill: "#b8385f" });
+      const x = 52 + i * 238; box(x, 230, 224, 265, 14, "#17304f", "#4f80b5");
+      text(`Level ${i + 1}${S.done[i] ? "  ✓" : ""}`, x + 112, 258, 17, "#ffd166", "center", 800);
+      text(L.name, x + 112, 288, 19, "#fff", "center", 800);
+      text(L.skill + " " + "★".repeat(i + 1), x + 112, 316, 14, "#9fe8ff", "center");
+      wrap(L.about, x + 112, 348, 196, 21, 14, "#b8cfe8", "center");
+      button(x + 32, 438, 160, 42, "Play", () => startLevel(i), { fill: "#b8385f" });
     });
-    button(540, 490, 200, 44, "Back", () => S.screen = "title");
+    button(540, 515, 200, 44, "Back", () => S.screen = "title");
   } else if (S.screen === "instructions") {
     card(230, 70, 820, 590); text("How to play", 640, 112, 30, "#fff", "center", 800);
     let y = 160;
     ["Goal: roll the marble from START to the GOAL cabin without falling.",
      "Reading a micrometer: sleeve mm, plus 0.50 if the half-mm line shows, plus thimble division × 0.01.",
-     "Select a bridge (click it or press 1–3 / Tab). Drag the knob, scroll, use the buttons, or arrows: ←/→ 0.01, Shift 0.10, ↑/↓ 0.50.",
+     "Select a bridge (click it or press 1–4 / Tab). Drag the knob, scroll, use the buttons, or arrows: ←/→ 0.01, Shift 0.10, ↑/↓ 0.50.",
      "Clamp (C) a bridge once the needle is green. Unclamped bridges stay loose and drop the marble.",
-     "Level 2: clamp A → B → C. Tags such as A + 2.45 mean you calculate the target from another node.",
-     "Level 2: switches Q / W turn mirrors by exactly 45° (0°, 45°, 90°, 135°). The panel angle sets the route.",
-     "Level 2: bridges B and C sway in crosswind. Use the forecast to time your release before the storm arrives.",
+     "From level 3: clamp in order A, B, C, D. Tags such as A + 2.45 mean you calculate the target from another node.",
+     "From level 2: Q / W / E turn mirrors M1–M3 by exactly 45° (0°, 45°, 90°, 135°). The panel angle sets the route.",
+     "Levels 4 and 5: bridges sway in crosswind. Use the forecast to time your release before the storm arrives.",
      "Space release / retry · R restart level · M sound · H help · Esc back."].forEach(s => { y = wrap("• " + s, 265, y, 750, 23, 16, "#dcebfb") + 14; });
     button(540, 598, 200, 44, "Back", () => S.screen = S.instrBack, { fill: "#1f7a46" });
   } else if (S.screen === "win") {
     card(360, 170, 560, 380);
-    text(S.li ? "Tramway Master!" : "Level 1 Complete!", 640, 225, 38, "#7dffa0", "center", 900);
+    text(S.li === LEVELS.length - 1 ? "Tramway Master!" : `Level ${S.li + 1} Complete!`, 640, 225, 38, "#7dffa0", "center", 900);
     text("The marble reached the destination cabin.", 640, 272, 17, "#dcebfb", "center");
     const acc = Math.round(S.nodes.reduce((a, n) => a + accuracy(n), 0) / S.nodes.length);
     text(`Calibration accuracy ${acc}%   ·   Releases ${S.attempts}`, 640, 312, 19, "#ffe28a", "center");
-    if (!S.li) button(490, 350, 300, 52, "Proceed to Level 2 ▸", () => startLevel(1), { fill: "#b8385f", size: 19 });
-    else button(490, 350, 300, 52, "Play again", () => startLevel(1), { fill: "#b8385f", size: 19 });
+    const lastLevel = S.li === LEVELS.length - 1;
+    button(490, 350, 300, 52, lastLevel ? "Play from level 1" : `Proceed to Level ${S.li + 2} ▸`, () => startLevel(lastLevel ? 0 : S.li + 1), { fill: "#b8385f", size: 19 });
     button(490, 416, 300, 44, "Replay this level", () => startLevel(S.li, false));
     button(490, 474, 300, 44, "Main menu", () => S.screen = "title");
   } else if (S.screen === "lose") {
@@ -683,20 +722,21 @@ addEventListener("keydown", e => {
   if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(k)) e.preventDefault();
   if (S.screen === "instructions") { if (k === "Escape" || k === "h" || k === "Enter") S.screen = S.instrBack; return; }
   if (S.screen === "title") { if (k === "Enter" || k === " ") startLevel(0); return; }
-  if (S.screen === "levels" || S.screen === "exit") { if (k === "Escape") S.screen = "title"; if (S.screen === "levels" && (k === "1" || k === "2")) startLevel(+k - 1); return; }
+  if (S.screen === "levels" || S.screen === "exit") { if (k === "Escape") S.screen = "title"; if (S.screen === "levels" && "12345".includes(k)) startLevel(+k - 1); return; }
   if (k === "r") return startLevel(S.li, false);
   if (k === "Escape") return void (S.screen = "title");
   if (S.screen === "lose") { if (k === " " || k === "Enter") retry(); return; }
-  if (S.screen === "win") { if (k === "Enter") startLevel(1); return; }
+  if (S.screen === "win") { if (k === "Enter") startLevel((S.li + 1) % LEVELS.length); return; }
   if (k === "ArrowRight") adjust(e.shiftKey ? .1 : .01);
   else if (k === "ArrowLeft") adjust(e.shiftKey ? -.1 : -.01);
   else if (k === "ArrowUp") adjust(.5);
   else if (k === "ArrowDown") adjust(-.5);
-  else if (k === "1" || k === "2" || k === "3") selectNode(+k - 1);
+  else if ("1234".includes(k)) selectNode(+k - 1);
   else if (k === "Tab") selectNode((S.sel + 1) % S.nodes.length);
   else if (k === "c" || k === "Enter") { if (!e.repeat) toggleClamp(); }
   else if (k === "q") { if (!e.repeat) toggleMirror(0); }
   else if (k === "w") { if (!e.repeat) toggleMirror(1); }
+  else if (k === "e") { if (!e.repeat) toggleMirror(2); }
   else if (k === " ") release();
   else if (k === "h") openHelp("play");
 });
